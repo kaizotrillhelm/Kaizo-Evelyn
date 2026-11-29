@@ -52,6 +52,9 @@ shelves/
 SOURCES.md
 cartridges/
 
+# --- complete README record (local only; README.md is the published abridgement) ---
+README_FULL.md
+
 # --- backups, scratch, editor and tool folders ---
 *.bak
 *.bak_*
