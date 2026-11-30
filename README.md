@@ -8,6 +8,8 @@ The **Evelyn project** is an **offline-first, zero-dependency, sovereign AI and 
 
 At its core, it is designed around **anti-e-waste and resilience**: giving anyone access to an AI assistant, compressed reference libraries, coding/creative tools, and educational software with **no cloud, no network, and no package dependencies**.
 
+Weights available on HuggingFace soon!
+
 ---
 
 ### Key Pillars of the Project
@@ -34,7 +36,3 @@ At its core, it is designed around **anti-e-waste and resilience**: giving anyon
    - **Built-in Tutor, Adventure & Coding Lab:** Adaptive learner profiles (`USER.CFG`), arithmetic/library tutoring, text adventure puzzles, and a turtle-grid coding lab.
    - **The Caldarium (`caldarium/`):** A browser-first playable hub featuring 78 game cartridges, a book-to-game generator, a retro/dev Lab, and the *Echoes / DritchChums* pet-raising system.
    - **Studios & Training Labs:** Includes the Matrix GUI (`js/evelyn_matrix_gui.html`), Play Studio, Synth Data Studio, Book Cinema, and an interactive textbook ([HOW_TO_MAKE_EVELYN.md](file:///e:/AtlantisHyperEngine/Evelyn_2026-11-22/HOW_TO_MAKE_EVELYN.md)).
-
----
-
-**In one sentence:** 
