@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How To Make Evelyn — Interactive Guide</title>
+<style>
+  body { font-family: monospace; background: #101418; color: #e6edf3; margin: 0; padding: 14px; max-width: 980px; margin: auto; line-height: 1.45; }
+  h1 { color: #58d68d; font-size: 1.35rem; margin: 0 0 6px 0; }
+  h2 { color: #58d68d; font-size: 1.1rem; margin: 16px 0 8px 0; }
+  h3 { color: #7dd3a7; font-size: 1rem; margin: 12px 0 6px 0; }
+  .sub { color: #8b949e; font-size: 12px; margin-bottom: 12px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .tabs button { background: #1b222c; color: #e6edf3; border: 1px solid #394656; padding: 8px 12px; font-family: monospace; cursor: pointer; }
+  .tabs button.active { background: #1f6f50; border-color: #58d68d; }
+  .panel { display: none; border: 1px solid #303a46; padding: 14px; background: #141920; }
+  .panel.on { display: block; }
+  .card { border: 1px solid #303a46; background: #0c1014; padding: 10px; margin: 10px 0; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  button, select, input, textarea { background: #1b222c; color: #e6edf3; border: 1px solid #394656; padding: 6px 10px; font-family: monospace; }
+  button { cursor: pointer; }
+  button.go { background: #1f6f50; border-color: #58d68d; }
+  .out { white-space: pre-wrap; background: #090c10; border: 1px solid #28323e; padding: 10px; min-height: 60px; color: #b7f5d2; font-size: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } }
+  label { font-size: 12px; color: #8b949e; }
+  input[type=number], input[type=text] { width: 7rem; }
+  input.wide { width: 100%; box-sizing: border-box; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 80px; }
+  .blocks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .blk { width: 28px; height: 28px; border: 1px solid #394656; font-size: 9px; display: flex; align-items: center; justify-content: center; }
+  .blk.hot { background: #1f6f50; }
+  .blk.warm { background: #8a6d1d; }
+  .blk.cold { background: #3a4554; }
+  .blk.free { background: #1b222c; color: #555; }
+  .week { border-left: 3px solid #58d68d; padding-left: 10px; margin: 10px 0; }
+  .week.done { opacity: 0.65; }
+  .mod { border-bottom: 1px solid #28323e; padding: 6px 0; font-size: 12px; }
+  .mod .path { color: #7dd3a7; }
+  .trace-step { border-left: 3px solid #4d96ff; padding: 6px 10px; margin: 6px 0; background: #0c1014; }
+  .trace-step.on { border-color: #58d68d; background: #14221a; }
+  svg.roof { background: #090c10; border: 1px solid #28323e; width: 100%; max-width: 420px; height: 220px; }
+  a { color: #7dd3fc; }
+  .pill { display: inline-block; background: #1b222c; border: 1px solid #394656; padding: 2px 8px; margin: 2px; font-size: 11px; }
+  .ok { color: #58d68d; } .warn { color: #ffb703; } .err { color: #ff6b6b; }
+  code { background: #0c1014; padding: 1px 4px; }
+</style>
+</head>
+<body>
+  <h1>How To Make Evelyn</h1>
+  <p class="sub">Interactive guide: inference infrastructure labs (Parts 1 &amp; 2), the complete module map (Part 3), and how to build / update / deploy your own. Plain ES5, zero Node required — open this file directly.</p>
+
+  <div class="tabs" id="tabs">
+    <button type="button" data-tab="lab" class="active">1. Inference Labs</button>
+    <button type="button" data-tab="weeks">2. 12-Week Plan</button>
+    <button type="button" data-tab="science">Learn the Science</button>
+    <button type="button" data-tab="map">3. Everything in Evelyn</button>
+    <button type="button" data-tab="build">4. Build &amp; Deploy</button>
+  </div>
+
+  <!-- ================= TAB 1: LABS ================= -->
+  <div id="tab-lab" class="panel on">
+    <h2>Core Study Loop</h2>
+    <p class="sub">Every week: <b>Calculate</b> on paper → <b>Measure</b> on real code → <b>Explain the Gap</b> (memory stall, fragmentation, CPU overhead, or cache miss).</p>
+
+    <div class="card">
+      <h3>Lesson 1 — Roofline &amp; Arithmetic Intensity</h3>
+      <p class="sub">Ridge Point = Peak FLOPs/s ÷ Peak Bytes/s. If AI &lt; ridge → memory-bound; if AI &gt; ridge → compute-bound.</p>
+      <div class="bar">
+        <label>Hardware
+          <select id="hwPreset">
+            <option value="h100">NVIDIA H100 FP16 (~295 FLOPs/byte)</option>
+            <option value="4090" selected>RTX 4090/3090 FP16 (~330 FLOPs/byte)</option>
+            <option value="ddr3">Old Laptop DDR3 (~2 FLOPs/byte)</option>
+            <option value="custom">Custom</option>
+          </select>
+        </label>
+        <label>Peak TFLOPS <input type="number" id="hwTflops" value="330" step="1"></label>
+        <label>BW GB/s <input type="number" id="hwBw" value="1000" step="10"></label>
+        <label>Batch B <input type="number" id="hwB" value="1" min="1"></label>
+        <label>Weight bytes <input type="number" id="hwWb" value="2" step="0.5" min="0.125"></label>
+        <button type="button" class="go" id="roofGo">Calculate</button>
+      </div>
+      <div class="grid2">
+        <div id="roofOut" class="out">Press Calculate.</div>
+        <svg class="roof" id="roofSvg" viewBox="0 0 420 220" aria-label="Roofline plot"></svg>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Lesson 3 — KV Cache Math Drill</h3>
+      <p class="sub">KV bytes/token = 2 × L × H_kv × d_head × b_kv. Paste a HuggingFace <code>config.json</code> or pick a preset.</p>
+      <div class="bar">
+        <label>Preset
+          <select id="kvPreset">
+            <option value="roy3">Evelyn ROY3 INT8 (128 B/tok)</option>
+            <option value="qwen8" selected>Qwen3 8B BF16 (147.5 KiB/tok)</option>
+            <option value="qwen8fp8">Qwen3 8B FP8 KV (halved)</option>
+            <option value="llama8">Llama-3 8B FP16 8k on 24 GB</option>
+          </select>
+        </label>
+        <label>Layers <input type="number" id="kvL" value="36"></label>
+        <label>KV heads <input type="number" id="kvH" value="8"></label>
+        <label>Head dim <input type="number" id="kvHd" value="128"></label>
+        <label>KV bytes <input type="number" id="kvB" value="2" step="0.5"></label>
+        <label>Seq <input type="number" id="kvSeq" value="32768"></label>
+        <label>Params B <input type="number" id="kvParams" value="8" step="0.1"></label>
+        <label>VRAM GB <input type="number" id="kvVram" value="24"></label>
+        <button type="button" class="go" id="kvGo">Run kvAndRooflineMath()</button>
+      </div>
+      <textarea id="kvJson" placeholder='Optional: paste HuggingFace config.json here (num_hidden_layers, num_key_value_heads, head_dim / hidden_size)'></textarea>
+      <div id="kvOut" class="out" style="margin-top:8px">Press Run.</div>
+    </div>
+
+    <div class="card">
+      <h3>Live Lab — PagedAttention + Chunked Prefill Stepper</h3>
+      <p class="sub">Decode-first continuous batching. Shared prefixes CoW-hit. Tight hot capacity forces Warm/Cold offload and preemption.</p>
+      <div class="bar">
+        <label>Hot blocks <input type="number" id="pgHot" value="16" min="2"></label>
+        <label>Block size <input type="number" id="pgBs" value="4" min="1"></label>
+        <label>Budget/step <input type="number" id="pgBud" value="12" min="1"></label>
+        <label>Prefill chunk <input type="number" id="pgChunk" value="4" min="1"></label>
+        <button type="button" id="pgReset">Reset</button>
+        <button type="button" id="pgDemo">Enqueue shared-prefix demo</button>
+        <button type="button" class="go" id="pgStep">Step once</button>
+        <button type="button" class="go" id="pgRun">Run until done</button>
+      </div>
+      <div id="pgBlocks" class="blocks"></div>
+      <div id="pgOut" class="out">Reset to begin.</div>
+    </div>
+
+    <div class="card">
+      <h3>Live Lab — Disaggregated P/D + AI Gateway Sandbox</h3>
+      <div class="grid2">
+        <div>
+          <h3>P/D Pool</h3>
+          <div class="bar">
+            <label>GPUs <input type="number" id="pdGpus" value="8"></label>
+            <label>Prompt len <input type="number" id="pdPrompt" value="4096"></label>
+            <label>Output len <input type="number" id="pdOut" value="256"></label>
+            <label>Link GB/s <input type="number" id="pdLink" value="100"></label>
+            <button type="button" class="go" id="pdGo">Model P/D</button>
+          </div>
+          <div id="pdOutBox" class="out">Press Model P/D.</div>
+        </div>
+        <div>
+          <h3>PrefixAwareGateway</h3>
+          <div class="bar">
+            <label>Chaos drop <input type="number" id="gwChaos" value="0" min="0" max="1" step="0.1"></label>
+            <label>Rate/min <input type="number" id="gwRate" value="60"></label>
+            <button type="button" id="gwInit">Init gateway</button>
+          </div>
+          <div class="bar">
+            <input type="text" id="gwPrompt" class="wide" value="how do fractions work" style="width:60%">
+            <button type="button" class="go" id="gwSend">Route</button>
+          </div>
+          <div id="gwOut" class="out">Init gateway, then Route.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>FinOps &amp; Embedding FLOPS/$ Lab (RTX 4090 vs H100)</h3>
+      <p class="sub">Cost per 1M tokens = (GPU $/hour) / (sustained tok/s × 3600) × 1,000,000. Embeddings &amp; long prefills are compute-bound: sustained FLOPS/$ beats HBM.</p>
+      <div class="bar">
+        <label>$/hr <input type="number" id="foCost" value="2" step="0.1"></label>
+        <label>tok/s <input type="number" id="foTok" value="1000"></label>
+        <button type="button" class="go" id="foGo">Compute Decode</button>
+        <label>Embed Seq S <input type="number" id="emSeq" value="1024" min="64" step="64"></label>
+        <label>Batch B <input type="number" id="emBatch" value="4" min="1" max="64"></label>
+        <button type="button" class="go" id="emGo">Compare 4090 vs H100</button>
+      </div>
+      <div id="foOut" class="out"></div>
+    </div>
+  </div>
+
+  <div id="tab-science" class="panel">
+    <h2>Learn the Science</h2>
+    <p>Context <input id="sciCtx" value="300000"> nominal <input id="sciNom" value="2048"> <button type="button" id="sciGo">Plan</button></p>
+    <pre id="sciOut">Open this tab and press Plan. Widgets: context, T-MAC, Aho-Corasick, Titans, GRPO, holes, framing.</pre>
+    <p>Module index is in HOW_TO_MAKE_EVELYN.md. evelyn_typed_holes.js evelyn_hole_coder.js evelyn_elastic_ctx.js evelyn_studio_bridge.js evelyn_lessons_data.js evelyn_book_cinema.js</p>
+  </div>
+  <!-- ================= TAB 2: 12 WEEKS ================= -->
+  <div id="tab-weeks" class="panel">
+    <h2>12-Week Inference Infrastructure Lesson Plan</h2>
+    <p class="sub">Checklist is saved in this browser (<code>localStorage</code>). Links open sibling Evelyn labs.</p>
+    <div id="weeks"></div>
+    <div class="bar"><button type="button" id="weeksClear">Clear checklist</button></div>
+  </div>
+
+  <!-- ================= TAB 3: MAP ================= -->
+  <div id="tab-map" class="panel">
+    <h2>Complete Guide to Literally Everything in Evelyn</h2>
+    <p class="sub">Seven concentric layers + caldarium / C / BASIC. Filenames match the tree on disk.</p>
+    <div class="bar">
+      <input type="text" id="mapQ" class="wide" placeholder="Search modules…" style="flex:1;width:auto">
+      <select id="mapLayer">
+        <option value="all">All layers</option>
+        <option value="1">1 Core / front doors</option>
+        <option value="2">2 Tiny nets / streaming / speed</option>
+        <option value="3">3 Shelves / cartridges / skills</option>
+        <option value="4">4 Local LLM / serving</option>
+        <option value="5">5 Neuro-symbolic / probing</option>
+        <option value="6">6 Visual / affect / curriculum</option>
+        <option value="7">7 Tools &amp; HTML labs</option>
+        <option value="C">caldarium / C / BASIC</option>
+      </select>
+    </div>
+    <div id="mapList"></div>
+
+    <h2>Trace a Single Action</h2>
+    <div class="bar">
+      <button type="button" id="traceKid" class="go">Offline child / toy path</button>
+      <button type="button" id="traceDev">Developer / local LLM path</button>
+      <button type="button" id="traceNext">Next step →</button>
+      <button type="button" id="traceReset">Reset</button>
+    </div>
+    <div id="traceBox"></div>
+  </div>
+
+  <!-- ================= TAB 4: BUILD ================= -->
+  <div id="tab-build" class="panel">
+    <h2>Build Evelyn from Scratch (5 primitives)</h2>
+    <ol>
+      <li><b>LZW Library</b> — compress facts, inverted word index (<code>evelyn_core.js</code> LZCodec + LibraryStore).</li>
+      <li><b>Tiny Transformer</b> — Int8 weights, KV cache, greedy decode (<code>Tiny2Model</code> / <code>Roy3Model</code>).</li>
+      <li><b>Tutor loop</b> — arithmetic sandbox → shelf retrieve → optional model → number check.</li>
+      <li><b>Adventure + coding lab</b> — puzzles pull library hints; turtle BASIC with a step cap.</li>
+      <li><b>ES5 file:// UI</b> — no bundler, relative <code>&lt;script src&gt;</code>, IndexedDB for large blobs.</li>
+    </ol>
+
+    <div class="card">
+      <h3>ES5 UMD Module + Test Boilerplate Generator</h3>
+      <div class="bar">
+        <label>Module name <input type="text" id="genName" value="evelyn_my_feature"></label>
+        <label>Global <input type="text" id="genGlobal" value="EvelynMyFeature"></label>
+        <label>APIs (comma) <input type="text" id="genApis" value="hello, Widget" style="width:14rem"></label>
+        <button type="button" class="go" id="genGo">Generate</button>
+      </div>
+      <textarea id="genOut" style="min-height:220px"></textarea>
+    </div>
+
+    <div class="card">
+      <h3>Update / Modify / Deploy recipes</h3>
+      <ul>
+        <li><b>Skill</b>: write <code>SKILL.md</code>, register with <code>evelyn_skills.js</code> SkillRegistry (anchor-gated).</li>
+        <li><b>Cartridge</b>: domain × audience in <code>evelyn_cartridges.js</code>; prime KV31 snapshots.</li>
+        <li><b>Pack</b>: drop <code>.epack.json</code> via Play Studio or <code>evelyn_pack_hub.js</code>.</li>
+        <li><b>Train Echo</b>: <code>node js/evelyn_train.js</code> or <code>python tools/train_roy3.py</code> → <code>.roy3</code>.</li>
+        <li><b>Shelf</b>: <code>node tools/compile_eshf.js</code> → zero-RAM <code>.eshf</code>.</li>
+        <li><b>Sync C/BASIC tables</b>: <code>node tools/gen_data.js</code>, <code>node tools/gen_decl.js</code>.</li>
+        <li><b>USB deploy</b>: <code>node tools/export_play_bundle.mjs --with-workshop</code> → double-click <code>play_studio.html</code>.</li>
+        <li><b>Local LLM sidecar</b>: put <code>PrefixAwareGateway</code> in front of llama-server / LM Studio; Roy3 / LibraryStore as fallback.</li>
+        <li><b>Tests</b>: <code>node js/test/test_infer_gateway.js</code> then <code>node tests/run_all.js --no-build</code>.</li>
+      </ul>
+      <p class="sub">Companion handbook: <code>../HOW_TO_MAKE_EVELYN.md</code>. Roadmap levels: <code>evelyn_roadmap.js</code>.</p>
+    </div>
+  </div>
+
+<script src="evelyn_core.js"></script>
+<script src="evelyn_lock_ring.js"></script>
+<script src="evelyn_infer_engine.js"></script>
+<script src="evelyn_ai_gateway.js"></script>
+<script src="evelyn_cpu_probe.js"></script>
+<script src="evelyn_roadmap.js"></script>
+<script>
+(function () {
+  "use strict";
+  var IE = window.EvelynInferEngine, GW = window.EvelynAiGateway;
+  var Core = window.Evelyn;
+
+  /* ---- tabs ---- */
+  var tabs = document.querySelectorAll("#tabs button");
+  function showTab(id) {
+    var i;
+    for (i = 0; i < tabs.length; i++) {
+      tabs[i].className = tabs[i].getAttribute("data-tab") === id ? "active" : "";
+    }
+    ["lab", "weeks", "science", "map", "build"].forEach(function (t) {
+      var el = document.getElementById("tab-" + t);
+      el.className = "panel" + (t === id ? " on" : "");
+    });
+  }
+  for (var ti = 0; ti < tabs.length; ti++) {
+    (function (btn) {
+      btn.onclick = function () { showTab(btn.getAttribute("data-tab")); };
+    })(tabs[ti]);
+  }
+
+  function j(o) { return JSON.stringify(o, null, 2); }
+
+  /* ---- Roofline ---- */
+  var hwPresets = {
+    h100: { tflops: 989, bw: 3350 },
+    "4090": { tflops: 330, bw: 1000 },
+    ddr3: { tflops: 0.04, bw: 20 }
+  };
+  document.getElementById("hwPreset").onchange = function () {
+    var p = hwPresets[this.value];
+    if (!p) return;
+    document.getElementById("hwTflops").value = p.tflops;
+    document.getElementById("hwBw").value = p.bw;
+  };
+  function drawRoof(ridge, ai) {
+    var svg = document.getElementById("roofSvg");
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    function el(n, a) {
+      var e = document.createElementNS("http://www.w3.org/2000/svg", n), k;
+      for (k in a) e.setAttribute(k, a[k]);
+      svg.appendChild(e);
+      return e;
+    }
+    el("line", { x1: 40, y1: 20, x2: 40, y2: 190, stroke: "#394656" });
+    el("line", { x1: 40, y1: 190, x2: 400, y2: 190, stroke: "#394656" });
+    /* log x from 0.1 to 1000 */
+    function xOf(v) { return 40 + Math.log(Math.max(0.1, v)) / Math.log(1000 / 0.1) * 340; }
+    function yOf(frac) { return 190 - frac * 150; }
+    var rx = xOf(ridge);
+    el("polyline", {
+      points: "40," + yOf(0.02) + " " + rx + "," + yOf(1) + " 400," + yOf(1),
+      fill: "none", stroke: "#58d68d", "stroke-width": 2
+    });
+    el("circle", { cx: xOf(ai), cy: yOf(ai < ridge ? ai / ridge : 1), r: 6, fill: "#ffb703" });
+    el("text", { x: 48, y: 18, fill: "#8b949e", "font-size": 11 }).textContent = "attainable performance";
+    el("text", { x: 300, y: 210, fill: "#8b949e", "font-size": 11 }).textContent = "AI (FLOPs/byte) →";
+    el("text", { x: rx - 10, y: 205, fill: "#7dd3a7", "font-size": 10 }).textContent = "ridge " + ridge.toFixed(0);
+  }
+  document.getElementById("roofGo").onclick = function () {
+    var tflops = Number(document.getElementById("hwTflops").value);
+    var bw = Number(document.getElementById("hwBw").value);
+    var B = Number(document.getElementById("hwB").value);
+    var wB = Number(document.getElementById("hwWb").value);
+    var ridge = (tflops * 1e12) / Math.max(1, bw * 1e9);
+    var ai = (2 * B) / Math.max(0.125, wB);
+    var bound = ai < ridge ? "memory_bandwidth_bound" : "compute_bound";
+    document.getElementById("roofOut").textContent =
+      "Ridge Point = " + ridge.toFixed(1) + " FLOPs/byte\n" +
+      "Decode AI (2B / weightBytes) = " + ai.toFixed(2) + "\n" +
+      "Bottleneck: " + bound + "\n\n" +
+      "Prefill tip: large B (prompt length) raises AI → compute-bound (TTFT).\n" +
+      "Decode tip: batch many users to reuse loaded weights.";
+    drawRoof(ridge, ai);
+  };
+
+  /* ---- KV math ---- */
+  var kvPresets = {
+    roy3: { L: 4, H: 1, hd: 16, b: 1, seq: 1024, params: 0.01, vram: 1 },
+    qwen8: { L: 36, H: 8, hd: 128, b: 2, seq: 32768, params: 8, vram: 24 },
+    qwen8fp8: { L: 36, H: 8, hd: 128, b: 1, seq: 32768, params: 8, vram: 24 },
+    llama8: { L: 32, H: 8, hd: 128, b: 2, seq: 8192, params: 8, vram: 24 }
+  };
+  function fillKv(p) {
+    document.getElementById("kvL").value = p.L;
+    document.getElementById("kvH").value = p.H;
+    document.getElementById("kvHd").value = p.hd;
+    document.getElementById("kvB").value = p.b;
+    document.getElementById("kvSeq").value = p.seq;
+    document.getElementById("kvParams").value = p.params;
+    document.getElementById("kvVram").value = p.vram;
+  }
+  document.getElementById("kvPreset").onchange = function () { fillKv(kvPresets[this.value]); };
+  document.getElementById("kvGo").onclick = function () {
+    var raw = document.getElementById("kvJson").value.trim();
+    if (raw) {
+      try {
+        var cfg = JSON.parse(raw);
+        var L = cfg.num_hidden_layers || cfg.n_layer || cfg.layers;
+        var H = cfg.num_key_value_heads || cfg.num_attention_heads || cfg.n_head;
+        var hd = cfg.head_dim || (cfg.hidden_size && H ? Math.floor(cfg.hidden_size / (cfg.num_attention_heads || H)) : null);
+        if (L) document.getElementById("kvL").value = L;
+        if (H) document.getElementById("kvH").value = H;
+        if (hd) document.getElementById("kvHd").value = hd;
+      } catch (e) {
+        document.getElementById("kvOut").textContent = "config.json parse error: " + e.message;
+        return;
+      }
+    }
+    var m = IE.kvAndRooflineMath({
+      paramsB: Number(document.getElementById("kvParams").value),
+      layers: Number(document.getElementById("kvL").value),
+      kvHeads: Number(document.getElementById("kvH").value),
+      headDim: Number(document.getElementById("kvHd").value),
+      weightBytes: 2,
+      kvBytes: Number(document.getElementById("kvB").value),
+      seqLen: Number(document.getElementById("kvSeq").value),
+      batchSize: 1
+    }, {
+      vramGB: Number(document.getElementById("kvVram").value),
+      bandwidthGBs: 1000,
+      peakTflops: 330,
+      overheadGB: 2
+    });
+    document.getElementById("kvOut").textContent = j(m);
+  };
+
+  /* ---- PagedAttention stepper ---- */
+  var sched = null;
+  function paintBlocks() {
+    var box = document.getElementById("pgBlocks");
+    box.innerHTML = "";
+    if (!sched) return;
+    var util = sched.kv.utilization(), i, d;
+    for (i = 0; i < util.activeBlocks; i++) {
+      d = document.createElement("div"); d.className = "blk hot"; d.title = "hot active"; d.textContent = "H"; box.appendChild(d);
+    }
+    for (i = 0; i < util.cachedBlocks; i++) {
+      d = document.createElement("div"); d.className = "blk hot"; d.title = "hot cached"; d.textContent = "C"; box.appendChild(d);
+    }
+    for (i = 0; i < util.warmBlocks; i++) {
+      d = document.createElement("div"); d.className = "blk warm"; d.title = "warm"; d.textContent = "W"; box.appendChild(d);
+    }
+    for (i = 0; i < util.coldBlocks; i++) {
+      d = document.createElement("div"); d.className = "blk cold"; d.title = "cold"; d.textContent = "K"; box.appendChild(d);
+    }
+    for (i = 0; i < util.freeBlocks; i++) {
+      d = document.createElement("div"); d.className = "blk free"; d.title = "free"; d.textContent = "·"; box.appendChild(d);
+    }
+  }
+  function pgLog(extra) {
+    if (!sched) { document.getElementById("pgOut").textContent = "Reset first."; return; }
+    var util = sched.kv.utilization();
+    document.getElementById("pgOut").textContent =
+      (extra || "") +
+      "step=" + sched.stepCount +
+      " running=" + sched.running.length +
+      " waiting=" + sched.waiting.length +
+      " finished=" + sched.finished.length + "\n" +
+      "stats=" + j(sched.kv.stats) + "\n" +
+      "util=" + j(util);
+    paintBlocks();
+  }
+  function pgMake() {
+    var kv = new IE.PagedKVManager({
+      blockSize: Number(document.getElementById("pgBs").value),
+      maxHotBlocks: Number(document.getElementById("pgHot").value),
+      maxWarmBlocks: 8
+    });
+    sched = new IE.ContinuousChunkedScheduler({
+      kv: kv,
+      tokenBudgetPerStep: Number(document.getElementById("pgBud").value),
+      prefillChunkSize: Number(document.getElementById("pgChunk").value)
+    });
+  }
+  document.getElementById("pgReset").onclick = function () {
+    pgMake();
+    pgLog("Reset.\n");
+  };
+  document.getElementById("pgDemo").onclick = function () {
+    if (!sched) pgMake();
+    sched.enqueue({ id: "u1", promptTokens: [1, 2, 3, 4, 5, 6, 7, 8], maxNewTokens: 2 });
+    sched.enqueue({ id: "u2", promptTokens: [1, 2, 3, 4, 9, 10], maxNewTokens: 2 });
+    pgLog("Enqueued u1 and u2 (shared prefix [1,2,3,4]).\n");
+  };
+  document.getElementById("pgStep").onclick = function () {
+    if (!sched) pgMake();
+    var r = sched.step();
+    pgLog("last=" + j(r) + "\n");
+  };
+  document.getElementById("pgRun").onclick = function () {
+    if (!sched) pgMake();
+    var n = 0;
+    while (sched.finished.length < 2 && n < 50) { sched.step(); n++; }
+    pgLog("Ran " + n + " steps.\n");
+  };
+
+  /* ---- P/D + Gateway ---- */
+  document.getElementById("pdGo").onclick = function () {
+    var r = IE.modelDisaggregatedPD({
+      kvBytesPerTok: 131072,
+      promptLen: Number(document.getElementById("pdPrompt").value),
+      outputLen: Number(document.getElementById("pdOut").value),
+      linkGBs: Number(document.getElementById("pdLink").value),
+      totalGpus: Number(document.getElementById("pdGpus").value)
+    });
+    document.getElementById("pdOutBox").textContent = j(r);
+  };
+
+  var gw = null;
+  document.getElementById("gwInit").onclick = function () {
+    var lib = null;
+    try {
+      lib = new Core.LibraryStore();
+      if (lib.loadStarterPack) lib.loadStarterPack();
+    } catch (e0) { lib = null; }
+    gw = new GW.PrefixAwareGateway({
+      replicas: [
+        {
+          id: "gpu0", prefixes: { sysA: true }, queueDepth: 0,
+          handler: function (r, cb) {
+            setTimeout(function () {
+              cb(null, { text: "replica: " + r.prompt, ttftMs: 40, itlMs: 12, tokens: 20 });
+            }, 10);
+          }
+        },
+        {
+          id: "gpu1", prefixes: {}, queueDepth: 0,
+          handler: function (r, cb) {
+            setTimeout(function () {
+              cb(null, { text: "replica1: " + r.prompt, ttftMs: 45, itlMs: 14, tokens: 18 });
+            }, 10);
+          }
+        }
+      ],
+      fallback: function (r, cb) {
+        var ans = "tiny3_fallback: " + r.prompt;
+        if (lib && lib.search) {
+          try {
+            var hits = lib.search(r.prompt, 1);
+            if (hits && hits.length) ans = "library_fallback: " + (hits[0].fact || hits[0].topic || ans);
+          } catch (e1) {}
+        }
+        cb(null, ans);
+      },
+      chaosDropRate: Number(document.getElementById("gwChaos").value) || 0,
+      rateLimitPerMin: Number(document.getElementById("gwRate").value) || 60,
+      finOps: { gpuCostPerHour: 1.5, ttftSloMs: 400, itlSloMs: 35 }
+    });
+    document.getElementById("gwOut").textContent = "Gateway ready. chaos=" + gw.chaosDropRate;
+  };
+  document.getElementById("gwSend").onclick = function () {
+    if (!gw) document.getElementById("gwInit").onclick();
+    var prompt = document.getElementById("gwPrompt").value;
+    gw.chaosDropRate = Number(document.getElementById("gwChaos").value) || 0;
+    gw.route({ tenantId: "lab", prefixKey: "sysA", prompt: prompt }, function (err, res) {
+      var rep = gw.slo.report(0, 2);
+      document.getElementById("gwOut").textContent =
+        (err ? ("ERR " + err.message) : j(res)) + "\n\nFinOps/SLO:\n" + j(rep) +
+        "\ncache hits/misses: " + gw.cache.hits + "/" + gw.cache.misses;
+    });
+  };
+
+  document.getElementById("foGo").onclick = function () {
+    var c = Number(document.getElementById("foCost").value);
+    var t = Number(document.getElementById("foTok").value);
+    var cost = t > 0 ? (c / (t * 3600)) * 1e6 : 0;
+    document.getElementById("foOut").textContent =
+      "$" + cost.toFixed(4) + " / 1M tokens\n" +
+      "Double throughput (CB + FP8 + prefix cache) → ~$" + (cost / 2).toFixed(4) + " / 1M";
+  };
+  document.getElementById("emGo").onclick = function () {
+    if (!window.EvelynInferEngine || !window.EvelynInferEngine.compareEmbeddingGpus) return;
+    var S = Number(document.getElementById("emSeq").value) || 1024;
+    var B = Number(document.getElementById("emBatch").value) || 4;
+    var cmp = window.EvelynInferEngine.compareEmbeddingGpus({
+      paramsB: 7.57, layers: 36, hiddenSize: 4096, attnHeads: 32, seqLen: S, batchSize: B, isEmbedding: true
+    });
+    document.getElementById("foOut").textContent = j(cmp);
+  };
+
+  /* ---- 8-week plan ---- */
+  var WEEKS = [
+    { w: 1, stages: "1 & 3", focus: "Memory hierarchy, Prefill vs Decode, Roofline, KV math", lab: "Run bench_cpu_probe.html; use the KV drill above on 5 HF configs." },
+    { w: 2, stages: "4", focus: "Continuous Batching, PagedAttention, Constrained Decoding", lab: "Step the PagedKV + ContinuousChunkedScheduler lab; inspect evelyn_syntax_reasoner.js (XGrammar, CodeShield)." },
+    { w: 3, stages: "5", focus: "Prefix Caching (PrefixKVTree in evelyn_roy3.js), Chunked Prefill, KV quant, 3-tier offload", lab: "Shared-prefix demo + warm/cold blocks; PrefixKVTree tests in evelyn_yokoi_synergy_tests.js." },
+    { w: 4, stages: "6", focus: "INT8/FP8/AWQ, Ternary & BITCOS (evelyn_roy3.js + evelyn_turbo.js / evelyn_potato.js)", lab: "bench_turbo.html + potato compare() cosine/top-1 vs tok/s." },
+    { w: 5, stages: "7", focus: "Speculative Decoding, Adaptive Draft, MTP, TP/PP/EP", lab: "evelyn_speculate.js + self-speculative MTP paths; Socratic BltEntropyPatcher in evelyn_socratic.js." },
+    { w: 6, stages: "2 & 8", focus: "SMs, warps, fusion, FlashAttention ideas, kernel tune, InfraRSI", lab: "evelyn_kernel_tune.js + evelyn_infra_rsi.js doctor / 2.5σ A/B." },
+    { w: 7, stages: "9 & 10", focus: "Disaggregated P/D, MFU, $/1M tokens, KEDA", lab: "P/D modeler + FinOps card above; optional 2h vLLM/SGLang cloud plot." },
+    { w: 8, stages: "11 & 12", focus: "Prefix-Aware Gateway, Semantic Cache, Fallback, p99 SLOs, Chaos, Edge", lab: "Gateway sandbox; publish latency/throughput/cost teardown." },
+    { w: 9, stages: "13", focus: "BitNet 1.58 and T-MAC LUTs", lab: "evelyn_turbo.js packTmacTable versus a multiply matvec." },
+    { w: 10, stages: "14", focus: "Loops, Engram, Titans, CLS replay", lab: "evelyn_roy3.js attachEngram, evelyn_memt_loop.js momentum, evelyn_continual_train.js expertIteration." },
+    { w: 11, stages: "15", focus: "distilabel, GRPO, .tlora", lab: "tools/distilabel and tools/colab_train_tlora.ipynb. JavaScript expert iteration needs no Python." },
+    { w: 12, stages: "16", focus: "Typed holes, 1M context, studio taste", lab: "evelyn_hole_coder.js, evelyn_elastic_ctx.js, evelyn_studio_bridge.js." }
+  ];
+  var weekKey = "evelyn_howto_weeks_v1";
+  function loadWeeks() {
+    try { return JSON.parse(localStorage.getItem(weekKey) || "{}"); } catch (e) { return {}; }
+  }
+  function saveWeeks(st) { try { localStorage.setItem(weekKey, JSON.stringify(st)); } catch (e2) {} }
+  function renderWeeks() {
+    var st = loadWeeks(), box = document.getElementById("weeks"), i;
+    box.innerHTML = "";
+    for (i = 0; i < WEEKS.length; i++) {
+      var W = WEEKS[i], div = document.createElement("div");
+      div.className = "week" + (st[W.w] ? " done" : "");
+      div.innerHTML =
+        "<label><input type='checkbox' data-w='" + W.w + "'" + (st[W.w] ? " checked" : "") + "> " +
+        "<b>Week " + W.w + "</b> — Stages " + W.stages + "</label>" +
+        "<div class='sub'>" + W.focus + "</div>" +
+        "<div>Lab: " + W.lab + "</div>" +
+        "<div class='sub'>Links: <a href='bench_cpu_probe.html'>CPU probe</a> · <a href='bench_turbo.html'>Turbo bench</a> · <a href='test_all_frontier.html'>Frontier</a> · <a href='index.html'>Full lab</a> · <a href='play_studio.html'>Play Studio</a></div>";
+      box.appendChild(div);
+    }
+    var cbs = box.querySelectorAll("input[type=checkbox]");
+    for (i = 0; i < cbs.length; i++) {
+      cbs[i].onchange = function () {
+        var s = loadWeeks();
+        s[this.getAttribute("data-w")] = this.checked;
+        saveWeeks(s);
+        renderWeeks();
+      };
+    }
+  }
+  document.getElementById("weeksClear").onclick = function () {
+    saveWeeks({});
+    renderWeeks();
+  };
+  renderWeeks();
+  var sci = document.getElementById("sciGo");
+  if (sci) sci.onclick = function () {
+    var ctx = Number(document.getElementById("sciCtx").value) || 2048;
+    var nom = Number(document.getElementById("sciNom").value) || 2048;
+    var scale = ctx / nom;
+    var mscale = scale <= 1 ? 1 : (0.1 * Math.log(scale) + 1);
+    document.getElementById("sciOut").textContent =
+      "YaRN mscale " + mscale.toFixed(3) + "\nT-MAC lookups 16 versus multiplies 65536\nAho-Corasick walks one byte at a time\nTitans momentum keeps one typo from writing\nGRPO advantage (r - mean) / std\nA typed hole is one function body\nA head within 2% of the edge is gross\nBook charter: young-child hides gore; solemn scenes ban comedy; a parent math gate unlocks the charter";
+  };
+
+  /* ---- Module map ---- */
+  var MODS = [
+    { layer: "1", path: "js/evelyn_core.js", role: "LZCodec, LibraryStore, Tiny2Model, ProfileManager, CodeSandbox, AdventureEngine, SwarmTutor, AudioDriver, EvelynNet" },
+    { layer: "1", path: "js/index.html", role: "5-tab reference workbench (Tutor, Adventure, Coding, LLM agent, Echoes)" },
+    { layer: "1", path: "js/play_studio.html", role: "Zero-jargon Pocket Studio for kids & older adults" },
+    { layer: "1", path: "js/evelyn_cli.js", role: "Terminal REPL (/mode /adv /code /ring /llm /agent /write /metrics)" },
+    { layer: "1", path: "js/evelyn_proto.js", role: "Line-by-line JS/C/BASIC conformance driver" },
+    { layer: "1", path: "js/evelyn_browser_store.js", role: "IndexedDB vault for .roy3 / .eshf beyond localStorage" },
+    { layer: "2", path: "js/evelyn_roy3.js", role: "Roy3Model, RoPE, predictHeads, StreamingTokenEmb, KV31, BITCOS, PrefixKVTree, FLAG_MOE" },
+    { layer: "2", path: "js/evelyn_train.js", role: "Pure-JS backprop trainer + trainAsync + LoopTester" },
+    { layer: "2", path: "js/evelyn_continual_train.js", role: "ReplayBuffer, EWC-Lite, QAT-Lite continual training" },
+    { layer: "2", path: "js/evelyn_stream.js", role: "AirLLM-style layer streaming, SovereignManifest, OffsetShelfStore, DeepLoop/SMELT/TaH2/RLT" },
+    { layer: "2", path: "js/evelyn_memory_budget.js", role: "MemoryBudgetLedger + PressureController" },
+    { layer: "2", path: "js/evelyn_turbo.js", role: "Prefill logit-skip, blocked matvec, WASM SIMD128, GQA KV3G, ternary hooks" },
+    { layer: "2", path: "js/evelyn_potato.js", role: "Int8×Int8 potato math + exp LUT for ancient CPUs" },
+    { layer: "2", path: "js/evelyn_subword.js", role: "BPE learner + byte-fallback tokenizer" },
+    { layer: "2", path: "js/evelyn_speculate.js", role: "PromptLookupProposer, AdaptiveDraftDepth, SpeculativeBridge" },
+    { layer: "2", path: "js/evelyn_memt_loop.js", role: "NativeMemoryBlock + MemTSession constant-size memory" },
+    { layer: "2", path: "js/evelyn_socratic.js", role: "BltEntropyPatcher, UniversalStateBus, SocraticTutorLoop, trace mining" },
+    { layer: "3", path: "js/evelyn_lock_ring.js", role: ".eshf zero-RAM shelves, simhash128, ContextLock, lock-free ring" },
+    { layer: "3", path: "js/evelyn_learned_index.js", role: "Bourbon-style piecewise-linear learned index" },
+    { layer: "3", path: "js/evelyn_manual_forge.js", role: "Multi-manual fuse, SimHash dedup, 2-hop symbol retrieval" },
+    { layer: "3", path: "js/evelyn_cartridges.js", role: "Domain×audience CartridgeDeck + verifyVideoCode" },
+    { layer: "3", path: "js/evelyn_skills.js", role: "SKILL.md parser, SkillRegistry, CompositeShelfStore" },
+    { layer: "3", path: "js/evelyn_pack_hub.js", role: ".epack.json ingest / dedup / replace / verify" },
+    { layer: "3", path: "js/evelyn_memo.js", role: "5-step reflection → fixed-size memory cartridge" },
+    { layer: "3", path: "js/evelyn_mdl.js", role: "MDL accounting, HELDOUT_TASK_IDS guard" },
+    { layer: "4", path: "js/evelyn_llm.js", role: "Unified LLM front (presets, skills, drivers, EffortModel)" },
+    { layer: "4", path: "js/evelyn_registry.js", role: "Hardware tiers + BinRegistry CRC32 pins" },
+    { layer: "4", path: "js/evelyn_inkling_agent.js", role: "OpenAI-compatible client + arithmetic fast-path + number/citation checks" },
+    { layer: "4", path: "js/evelyn_roy3_client.js", role: "Roy3Model .chat() wrapper for CodeLoop" },
+    { layer: "4", path: "js/evelyn_gguf_driver.js", role: "SSE driver, loop-cut, reasoning budget, /slots, /metrics" },
+    { layer: "4", path: "js/evelyn_effort_model.js", role: "Logistic effort predictor from past runs" },
+    { layer: "4", path: "js/evelyn_cascade.js", role: "Tiered orchestrator (arithmetic → LockRing → KV21 → LLM)" },
+    { layer: "4", path: "js/evelyn_session_pin.js", role: "Pin charter + task; slide conversational turns" },
+    { layer: "4", path: "js/evelyn_inkling_codeloop.js", role: "Retrieve → generate → verify → repair loop" },
+    { layer: "4", path: "js/evelyn_code_exec.js", role: "Local multi-runtime code runner (Node/Python/PowerShell/cmd/bash) + agent tool loop" },
+    { layer: "4", path: "js/evelyn_codemode_mcp.js", role: "Collapse OpenAPI/MCP into search + scoped execute" },
+    { layer: "4", path: "js/evelyn_mcp_isa.js", role: "MCP schemas → opcodes + PathTrie logit masking" },
+    { layer: "4", path: "js/evelyn_infer_engine.js", role: "KV/Roofline math, PagedKVManager, ContinuousChunkedScheduler, modelDisaggregatedPD" },
+    { layer: "4", path: "js/evelyn_ai_gateway.js", role: "FinOps/p99 SLOs, SemanticSimHashCache, PrefixAwareGateway" },
+    { layer: "4", path: "js/evelyn_hybrid_cpu_gpu.js", role: "Heterogeneous CPU+GPU ROY3/.tlora runner (WebGPU, CUDA Python, WASM SIMD128 fallback)" },
+    { layer: "4", path: "js/evelyn_multi_device_agent.js", role: "Simultaneous multi-core CPU + multi-GPU Evelyn massive fleet, CPU-Evelyn + GPU-models & full-spectrum logit/speculative interaction" },
+    { layer: "4", path: "js/evelyn_matrix_gui.js", role: "6-mode CPU/Multi-GPU topology matrix state, live system-resource gauges & slider/text Max-Context planner (evelyn_matrix_gui.html)" },
+    { layer: "4", path: "js/evelyn_capability_tree.js", role: "3-level Capability & Calibration Tree menu verifying & calibrating all 26 Evelyn capabilities across 78 reference probes" },
+    { layer: "5", path: "js/evelyn_synth_coder.js", role: "Zero-LLM neuro-symbolic synthesizer (Policy+Value, Neural A*)" },
+    { layer: "5", path: "js/evelyn_syntax_reasoner.js", role: "CodeShield, XGrammar bitmasks, constrained KV3G beam" },
+    { layer: "5", path: "js/evelyn_neural_mmu.js", role: "KV3G page pool, union-find EGraph, bit-plane ternary" },
+    { layer: "5", path: "js/evelyn_omega_core.js", role: "Optics, ReachablePdaMask, LevinTS, ContinuumMemory, ActiveCompilerAgent" },
+    { layer: "5", path: "js/evelyn_ir_compiler.js", role: "General SceneIR / WebIR → Three.js / HTML (no held-out widgets)" },
+    { layer: "5", path: "js/evelyn_invention_loop.js", role: "Dual-phase evolutionary inventor + DiscoveryArchive" },
+    { layer: "5", path: "js/evelyn_invention_boosters.js", role: "SmoothScoreShaper, ConceptCrossPollinator, SelfTasteEngine" },
+    { layer: "5", path: "js/evelyn_cpu_probe.js", role: "L1/L2/L3/DRAM cliffs, MLP, branch, ports, sparsity probe" },
+    { layer: "5", path: "js/evelyn_hotpath.js", role: "Record live hot calls" },
+    { layer: "5", path: "js/evelyn_kernel_tune.js", role: "Tune matvec / ternary block sizes" },
+    { layer: "5", path: "js/evelyn_sandbox_shield.js", role: "Observe-then-enforce sandbox safety" },
+    { layer: "5", path: "js/evelyn_infra_rsi.js", role: "Frozen CRC32 contracts + 2.5σ interleaved A/B verify" },
+    { layer: "5", path: "js/evelyn_web_swarm.js", role: "Blob Web Worker pool (zero Node)" },
+    { layer: "5", path: "js/evelyn_synth_data.js", role: "Seed-driven realistic synthetic data forge + own/stronger GPU training planner" },
+    { layer: "6", path: "js/evelyn_visual_craft.js", role: "Headless Three.js visual verifier" },
+    { layer: "6", path: "js/evelyn_papercraft.js", role: "Pop-up papercraft diorama notes + dual-ratio verifier" },
+    { layer: "6", path: "js/evelyn_web_craft.js", role: "Offline single-file web-craft skill" },
+    { layer: "6", path: "js/skill_caldera_graphics.js", role: "CalderaWorld r187 cinematography skill" },
+    { layer: "6", path: "js/evelyn_pbr_math.js", role: "De-lit PBR maps + Kelvin presets from arithmetic" },
+    { layer: "6", path: "js/evelyn_hier_paint.js", role: "3-pass hierarchical painter" },
+    { layer: "6", path: "js/evelyn_pxl1.js", role: "1-NFE PXL1 sprite generator" },
+    { layer: "6", path: "js/evelyn_gpu_kit.js", role: "Spatial hash + boid steering lessons" },
+    { layer: "6", path: "js/evelyn_world_hdc.js", role: "1024-bit HDC, EncyclopediaCompiler, ConceptFactorizer" },
+    { layer: "6", path: "js/evelyn_world_steer.js", role: "Deterministic WorldCard text-world transitions" },
+    { layer: "6", path: "js/evelyn_affect_coach.js", role: "FACS + YIN prosody offline affect lab" },
+    { layer: "6", path: "js/evelyn_bigo_lesson.js", role: "Interactive Big-O growth tutor" },
+    { layer: "6", path: "js/evelyn_roadmap.js", role: "16-level AI engineering curriculum → Evelyn files" },
+    { layer: "6", path: "js/evelyn_circular_ep.js", role: "Circular predictive-coding / EP toy net" },
+    { layer: "7", path: "js/how_to_make_evelyn.html", role: "This interactive guide" },
+    { layer: "7", path: "js/bench_cpu_probe.html", role: "Zero-Node CPU hierarchy lab" },
+    { layer: "7", path: "js/bench_turbo.html", role: "Turbo / potato speed bench" },
+    { layer: "7", path: "js/test_all_frontier.html", role: "Frontier module browser suite" },
+    { layer: "7", path: "js/affect_lab.html", role: "Affect coach UI" },
+    { layer: "7", path: "js/test/test_infer_gateway.js", role: "Inference engine + AI gateway unit tests" },
+    { layer: "7", path: "tools/export_play_bundle.mjs", role: "USB dist_play bundle" },
+    { layer: "7", path: "tools/compile_eshf.js", role: "Compile zero-RAM shelves" },
+    { layer: "7", path: "tools/train_roy3.py", role: "Train ROY3 Echoes" },
+    { layer: "7", path: "tools/gen_data.js", role: "Sync C & BASIC data tables" },
+    { layer: "7", path: "HOW_TO_MAKE_EVELYN.md", role: "Markdown companion handbook (repo root of Evelyn)" },
+    { layer: "C", path: "caldarium/", role: "Concourse, 78 games, doctor, robotics, paper boosts, agent OS" },
+    { layer: "C", path: "c/", role: "C89 edition mirroring core library / tutor / adventure" },
+    { layer: "C", path: "basic/", role: "QuickBASIC / FreeBASIC edition of the core" }
+  ];
+  function renderMap() {
+    var q = (document.getElementById("mapQ").value || "").toLowerCase();
+    var layer = document.getElementById("mapLayer").value;
+    var box = document.getElementById("mapList"), i, m, html = "";
+    for (i = 0; i < MODS.length; i++) {
+      m = MODS[i];
+      if (layer !== "all" && m.layer !== layer) continue;
+      if (q && (m.path + " " + m.role).toLowerCase().indexOf(q) < 0) continue;
+      html += "<div class='mod'><span class='pill'>L" + m.layer + "</span> <span class='path'>" + m.path + "</span><br>" + m.role + "</div>";
+    }
+    box.innerHTML = html || "<div class='sub'>No matches.</div>";
+  }
+  document.getElementById("mapQ").oninput = renderMap;
+  document.getElementById("mapLayer").onchange = renderMap;
+  renderMap();
+
+  var TRACE = {
+    kid: [
+      "Child types a messy question in play_studio.html",
+      "BltEntropyPatcher (evelyn_socratic.js) fixes spelling",
+      "Roy3Model (+ turbo / BITCOS) predicts topic + reading level heads",
+      "LockRingPipeline / UniversalStateBus pulls a verified .eshf card (0 B corpus RAM)",
+      "SocraticTutorLoop replies gently; AudioDriver may read aloud",
+      "Optional visual aid via EvelynHierPaint / EvelynPxl1",
+      "Child-verified bricks saved via EvelynPackHub + EGraph / continual echo tools"
+    ],
+    dev: [
+      "Task arrives at evelyn_cli.js / evelyn_llm.js",
+      "PrefixAwareGateway (evelyn_ai_gateway.js): rate limit + SemanticSimHashCache + warm KV replica",
+      "SkillRegistry + ManualForge retrieve 2-hop verified notes",
+      "EffortModel picks the lowest effort that usually passes",
+      "EvelynInklingDriver streams with loop-cut & reasoning-budget guard",
+      "EvelynCodeLoop / DualPhaseInventor run deterministic verifiers + InfraRSI 2.5σ checks",
+      "Passing traces distill into SelfTasteEngine / ReplayBuffer"
+    ]
+  };
+  var traceKind = "kid", traceIdx = 0;
+  function renderTrace() {
+    var steps = TRACE[traceKind], box = document.getElementById("traceBox"), i, html = "";
+    for (i = 0; i < steps.length; i++) {
+      html += "<div class='trace-step" + (i === traceIdx ? " on" : "") + "'>" + (i + 1) + ". " + steps[i] + "</div>";
+    }
+    box.innerHTML = html;
+  }
+  document.getElementById("traceKid").onclick = function () { traceKind = "kid"; traceIdx = 0; renderTrace(); };
+  document.getElementById("traceDev").onclick = function () { traceKind = "dev"; traceIdx = 0; renderTrace(); };
+  document.getElementById("traceNext").onclick = function () {
+    traceIdx = Math.min(TRACE[traceKind].length - 1, traceIdx + 1);
+    renderTrace();
+  };
+  document.getElementById("traceReset").onclick = function () { traceIdx = 0; renderTrace(); };
+  renderTrace();
+
+  /* ---- Generator ---- */
+  document.getElementById("genGo").onclick = function () {
+    var name = (document.getElementById("genName").value || "evelyn_my_feature").replace(/\.js$/, "");
+    var g = document.getElementById("genGlobal").value || "EvelynMyFeature";
+    var apis = (document.getElementById("genApis").value || "hello").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    var i, apiLines = [], testLines = [];
+    for (i = 0; i < apis.length; i++) {
+      if (/^[A-Z]/.test(apis[i])) {
+        apiLines.push("  function " + apis[i] + "(opts) { opts = opts || {}; this.opts = opts; }");
+        apiLines.push("  " + apis[i] + ".prototype.run = function () { return { ok: true }; };");
+        testLines.push("assert.strictEqual(typeof M." + apis[i] + ", \"function\");");
+      } else {
+        apiLines.push("  function " + apis[i] + "(x) { return x; }");
+        testLines.push("assert.strictEqual(M." + apis[i] + "(1), 1);");
+      }
+    }
+    var mod =
+      "/* " + name + ".js - Plain ES5, zero dependencies, file:// and Node. */\n" +
+      "(function (root) {\n  \"use strict\";\n\n" +
+      apiLines.join("\n") + "\n\n" +
+      "  var API = {\n" +
+      apis.map(function (a) { return "    " + a + ": " + a; }).join(",\n") + "\n  };\n" +
+      "  if (typeof module !== \"undefined\" && module.exports) module.exports = API;\n" +
+      "  else root." + g + " = API;\n" +
+      "})(typeof window !== \"undefined\" ? window : (typeof self !== \"undefined\" ? self : this));\n";
+    var test =
+      "/* js/test/test_" + name.replace(/^evelyn_/, "") + ".js */\n\"use strict\";\n" +
+      "var assert = require(\"assert\");\n" +
+      "var M = require(\"../" + name + ".js\");\n" +
+      testLines.join("\n") + "\n" +
+      "console.log(\"ALL " + name + " TESTS PASSED\");\n";
+    document.getElementById("genOut").value = mod + "\n--- test ---\n\n" + test;
+  };
+
+  /* Roadmap peek */
+  if (window.EvelynRoadmap) {
+    var gaps = window.EvelynRoadmap.gaps();
+    if (gaps && gaps.length) {
+      var note = document.createElement("p");
+      note.className = "sub";
+      note.textContent = "Roadmap listed gaps: " + gaps.map(function (g) { return "L" + g.id + " " + g.name; }).join("; ");
+      document.getElementById("tab-build").appendChild(note);
+    }
+  }
+
+  /* Auto-run first roof calc */
+  document.getElementById("roofGo").onclick();
+  fillKv(kvPresets.qwen8);
+})();
+</script>
+</body>
+</html>

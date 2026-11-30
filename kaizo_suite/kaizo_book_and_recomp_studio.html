@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' http://127.0.0.1:*; form-action 'none';" />
+<title>Kaizo Evelyn — Verbatim Book Cinema &amp; Static Recompiler Studio</title>
+<style>
+  :root { --bg:#070a11; --card:#111827; --bd:#24334d; --fg:#edf4ff; --mut:#90a6cb; --acc:#4ef2c2; --gold:#ffd166; }
+  * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--fg); padding:14px; }
+  h1,h3 { margin:0 0 8px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(350px,1fr)); gap:14px; margin-top:10px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:14px; }
+  textarea,select,button { background:#0a0f1a; color:var(--fg); border:1px solid var(--bd); border-radius:8px; padding:7px 10px; font-size:13px; }
+  button { cursor:pointer; font-weight:600; }
+  button.primary { background:var(--acc); color:#041510; border-color:var(--acc); }
+  button.gold { background:var(--gold); color:#1d1400; border-color:var(--gold); }
+  .pill { font-size:11px; padding:3px 8px; border-radius:999px; background:#17253b; color:var(--acc); border:1px solid var(--bd); }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:11.5px; color:#b8d4ff; white-space:pre-wrap; word-break:break-word; }
+  .sub-box { margin-top:8px; padding:10px; border-radius:8px; background:#090d16; border:1px solid var(--bd); font-size:14.5px; line-height:1.45; color:#fff8e7; }
+  canvas { background:#04060b; border:1px solid var(--bd); border-radius:8px; image-rendering:auto; }
+</style>
+</head>
+<body>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1 style="font-size:20px">🎬 Verbatim Book-to-24fps Cinema &amp; Multi-ISA Static Recompiler Studio</h1>
+      <div class="mono">0% Word Alteration (Verbatim Hash Lock) | Dual 16:9 + Separate 9:16 | Photorealistic PBR ↔ Painterly Impasto ↔ Graphic Ink</div>
+    </div>
+    <span class="pill" id="hashPill">Verbatim Lock: VERIFIED</span>
+  </div>
+
+  <div class="grid">
+    <!-- LEFT: VERBATIM BOOK / USFM / OSIS INPUT & LIVE 24FPS DUAL CINEMA THEATER -->
+    <div class="card">
+      <h3>1. Verbatim Book / USFM / Chapter Theater (24fps Deterministic)</h3>
+      <textarea id="bookIn" rows="5" style="width:100%">\c 1
+\v 1 In the beginning darkness was upon the face of the deep, and the spirit moved upon the face of the waters.
+\v 3 And there was light across the morning horizon, dividing the light from the darkness.
+\v 9 And the dry land appeared beneath the mountain ridge, and the seas gathered together.</textarea>
+      <div class="row">
+        <select id="styleSel">
+          <option value="photoreal_pbr">Look: Photorealistic PBR (Kelvin + Burley SSS + Filmic)</option>
+          <option value="painterly_oil">Look: Painterly Impasto Oil / Gouache (Kuwahara Dabs)</option>
+          <option value="graphic_ink">Look: Stark Graphic Chiaroscuro Ink</option>
+        </select>
+        <button id="btnPlayBook" class="primary">▶ Play 24fps Book Movie</button>
+        <button id="btnNextBeat">Next Page/Verse ⏭</button>
+        <button id="btnScoreAudio" class="gold">🔊 Play Ambient Score</button>
+      </div>
+
+      <div class="row" style="align-items:flex-end;justify-content:space-around;margin-top:10px">
+        <div>
+          <div class="mono">16:9 Horizontal Cinema Rig</div>
+          <canvas id="cam16x9" width="160" height="90" style="width:272px;height:153px"></canvas>
+        </div>
+        <div>
+          <div class="mono">9:16 Separate Portrait Rig</div>
+          <canvas id="cam9x16" width="72" height="128" style="width:108px;height:192px"></canvas>
+        </div>
+      </div>
+
+      <div id="captionBox" class="sub-box"></div>
+      <div id="cinemaMeta" class="mono" style="margin-top:6px"></div>
+    </div>
+
+    <!-- RIGHT: CONSOLE & DESKTOP BINARY STATIC RECOMPILER + POST-LINK SUPEROPTIMIZER -->
+    <div class="card">
+      <h3>2. Multi-ISA Static Recompiler &amp; Owned-Binary Superoptimizer</h3>
+      <div class="row">
+        <select id="archSel">
+          <option value="SH4_32">1999 16-Bit RISC + 4D FIPR (SH4_32)</option>
+          <option value="MIPS_VU128">2000 128-Bit RISC + Non-IEEE Clamped Vector (MIPS_VU128)</option>
+          <option value="PPC_BE64">2005 3-Core Big-Endian RISC + VMX (PPC_BE64)</option>
+          <option value="X86_64_CONSOLE_ABI">2013/2020 x86-64 Console ABI + Shader Recomp</option>
+        </select>
+        <button id="btnRecomp" class="primary">⚡ Static Recompile &amp; Verify</button>
+      </div>
+      <div class="row">
+        <button id="btnOptClean" class="gold">🚀 Superoptimize Owned Desktop App (Clean)</button>
+        <button id="btnOptDrm">🛡️ Test Signed/DRM Binary Safety Abort</button>
+      </div>
+      <pre id="recompOut" class="mono" style="max-height:330px;overflow:auto;margin-top:8px"></pre>
+    </div>
+  </div>
+
+<script src="./gap8_recomp_and_book_cinema.js"></script>
+<script>
+(function () {
+  var G8 = window.KaizoGap8, Recomp = G8.StaticRecompilerSuite, Book = G8.VerbatimBookCinemaEngine;
+  var plan = null, curSceneIdx = 0, curFrame = 0, playing = false, rafTimer = null;
+  function $(id) { return document.getElementById(id); }
+
+  function loadBook() {
+    plan = Book.parseBookToScenePlan($('bookIn').value);
+    curSceneIdx = 0; curFrame = 0;
+    $('hashPill').textContent = 'Verbatim Lock: ' + (plan.verbatimIntegrityLocked ? '100% EXACT (' + plan.sceneCount + ' scenes)' : 'ERR');
+    renderCurrentTick();
+  }
+
+  function renderCurrentTick() {
+    if (!plan || !plan.scenes.length) return;
+    var beat = plan.scenes[curSceneIdx % plan.scenes.length];
+    var style = $('styleSel').value;
+
+    var rgbaH = Book.renderBeatFrameRGBA(beat, curFrame, 160, 90, style, '16:9');
+    var ctxH = $('cam16x9').getContext('2d'), imgH = ctxH.createImageData(160, 90);
+    imgH.data.set(rgbaH); ctxH.putImageData(imgH, 0, 0);
+
+    var rgbaV = Book.renderBeatFrameRGBA(beat, curFrame, 72, 128, style, '9:16');
+    var ctxV = $('cam9x16').getContext('2d'), imgV = ctxV.createImageData(72, 128);
+    imgV.data.set(rgbaV); ctxV.putImageData(imgV, 0, 0);
+
+    $('captionBox').textContent = '[' + beat.ref + '] ' + beat.verbatimText;
+    $('cinemaMeta').textContent = 'Setting: ' + beat.setting + ' | Kelvin: ' + beat.kelvin + 'K | Frame: ' +
+      curFrame + '/' + beat.frames24fps + ' (t=' + (curFrame / 24).toFixed(2) + 's) | VerbatimHash: ' + beat.verbatimHash;
+  }
+
+  $('btnPlayBook').onclick = function () {
+    if (!plan) loadBook();
+    playing = !playing;
+    $('btnPlayBook').textContent = playing ? '⏸ Pause 24fps' : '▶ Play 24fps Book Movie';
+    if (playing) {
+      rafTimer = setInterval(function () {
+        if (!playing) return;
+        var beat = plan.scenes[curSceneIdx % plan.scenes.length];
+        curFrame++;
+        if (curFrame >= beat.frames24fps) { curFrame = 0; curSceneIdx = (curSceneIdx + 1) % plan.scenes.length; }
+        renderCurrentTick();
+      }, Math.round(1000 / 24));
+    } else if (rafTimer) clearInterval(rafTimer);
+  };
+
+  $('btnNextBeat').onclick = function () {
+    if (!plan) loadBook();
+    curFrame = 0; curSceneIdx = (curSceneIdx + 1) % plan.scenes.length;
+    renderCurrentTick();
+  };
+  $('styleSel').onchange = renderCurrentTick;
+  $('bookIn').onchange = loadBook;
+
+  $('btnScoreAudio').onclick = function () {
+    if (!plan) loadBook();
+    var wav = Book.renderSceneScoreWav(plan.scenes[curSceneIdx % plan.scenes.length], 24000);
+    try {
+      var ac = new (window.AudioContext || window.webkitAudioContext)();
+      ac.decodeAudioData(wav.buffer.slice(0), function (buf) {
+        var s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start();
+      });
+    } catch (e) {}
+  };
+
+  $('btnRecomp').onclick = function () {
+    $('recompOut').textContent = JSON.stringify(Recomp.recompileGuestBlock($('archSel').value, { encryptedWithoutKeys: false }), null, 2);
+  };
+  $('btnOptClean').onclick = function () {
+    $('recompOut').textContent = JSON.stringify(Recomp.optimizeOwnedDesktopBinary({
+      format: 'PE64_OR_MACHO_ARM64', hasDrmOrAntiCheat: false,
+      blocks: [
+        { id: 'cold_init', count: 12, bytes: 18000 },
+        { id: 'hot_inner_render_loop', count: 2400000, bytes: 14200 },
+        { id: 'hot_audio_mixer', count: 950000, bytes: 11800 },
+        { id: 'rare_error_handler', count: 2, bytes: 24000 }
+      ]
+    }), null, 2);
+  };
+  $('btnOptDrm').onclick = function () {
+    $('recompOut').textContent = JSON.stringify(Recomp.optimizeOwnedDesktopBinary({
+      format: 'PE64_SIGNED_DRM', hasDrmOrAntiCheat: true, blocks: []
+    }), null, 2);
+  };
+
+  loadBook();
+  $('btnRecomp').click();
+})();
+</script>
+</body>
+</html>

@@ -2,7 +2,7 @@
    and against outside baselines.
      node tests/bench_evelyn.js            the whole suite
      node tests/bench_evelyn.js --quick    shorter runs
-     node tests/bench_evelyn.js --only=3   one section (1 to 5; a list like --only=2,3 works)
+     node tests/bench_evelyn.js --only=3   one section (1 to 6; a list like --only=2,3 works)
      node --jitless tests/bench_evelyn.js --quick --only=3   the same with the JIT off, as an old engine runs it
      node tests/bench_evelyn.js --json     numbers only, as JSON (for a log or a diff between two machines)
 
@@ -21,6 +21,7 @@ var O = require("../js/test/legacy/evelyn_core_before_fast.js");
 var NS = require("../js/evelyn_stream.js");
 var OS = require("../js/test/legacy/evelyn_stream_before_fast.js");
 var P = require("../js/evelyn_potato.js");
+var MB = require("../js/evelyn_memory_budget.js");
 var maker = require("../tools/make_test_model.js");
 
 var QUICK = process.argv.indexOf("--quick") >= 0, AS_JSON = process.argv.indexOf("--json") >= 0;
@@ -263,6 +264,50 @@ head("5. Packets for slow links (EvelynNet)");
   var back = N.EvelynNet.unpackBotBrain(N.EvelynNet.packBotBrain(w));
   for (i = 0; i < 256; i++) worst = Math.max(worst, Math.abs(w[i] - back[i]));
   out("  bot brain of 256 weights: " + N.EvelynNet.packBotBrain(w).length + " bytes against " + (256 * 4) + " as floats, largest weight error " + worst.toFixed(5));
+})();
+}
+
+/* ---------------------------------------------------------------- 6. Atomic-style budget + cache parity (exact text / KV) */
+if (want(6)) {
+head("6. Memory budget + layer cache parity (Atomic Engine ports)");
+(function () {
+  var ab = buf2ab(maker.build({ D: 24, L: 2, H: 2, HID: 48, seed: 77 }));
+  var control = new NS.Tiny2StreamModel();
+  control.loadFromBuffer(ab, "slice");
+  var q = "what is frost";
+  var a = control.think(q, 12);
+
+  var ledger = new MB.MemoryBudgetLedger({
+    budgetBytes: 2 * 1024 * 1024,
+    largestUnitBytes: NS.layerBytes(24, 48),
+    stagingHeadroomBytes: NS.layerBytes(24, 48)
+  });
+  var budgeted = new NS.Tiny2StreamModel();
+  budgeted.loadFromBuffer(ab, "slice", NS.buildSovereignManifest(ab), {
+    cachePolicy: "lru", budgetBytes: 512 * 1024, ledger: ledger, windowSize: 4
+  });
+  var b = budgeted.think(q, 12);
+  check(a.text === b.text, "budgeted slice+cache+window text differs from unbudgeted control");
+  out("  budgeted vs control text match: " + (a.text === b.text) + "  (\"" + a.text.slice(0, 40) + "\")");
+  out("  cache hits=" + (b.stats.cacheHits || 0) + " layersLoaded=" + b.stats.layersLoaded + " windowBatches=" + (b.stats.windowBatches || 0));
+  var snap = ledger.snapshot();
+  var budgetOk = snap.highWater <= snap.applied;
+  check(budgetOk, "budget_ok failed: peak " + snap.highWater + " > applied " + snap.applied);
+  out("  budget_ok (peak <= applied): " + budgetOk + "  peak=" + snap.highWater + " applied=" + snap.applied);
+
+  /* ClassLRU + ATET replay (budget must leave room for metaBytes=64 + two 80-byte entries, not three) */
+  var trace = new NS.DemandTrace();
+  var cache = new NS.BoundedLayerCache({ policy: "classlru", budgetBytes: 230, trace: trace });
+  cache.put("0", { n: 0 }, 80); cache.put("1", { n: 1 }, 80);
+  cache.get("0"); cache.get("0"); cache.put("2", { n: 2 }, 80);
+  var replay = NS.replayDemandTrace(trace.toJSON().filter(function (e) {
+    return e.kind === "acquire" || e.kind === "hit" || e.kind === "miss" || e.kind === "release";
+  }), { policy: "classlru", budgetBytes: 230, fillOnMiss: true, defaultBytes: 80 });
+  out("  ClassLRU ATET offline replay ok=" + replay.ok + " mismatches=" + replay.mismatches.length);
+  check(replay.ok, "ClassLRU ATET offline replay mismatches");
+  check(cache.get("0") !== null, "ClassLRU kept hot entry");
+  check(cache.get("1") === null, "ClassLRU evicted cold entry");
+  report.budget = { textMatch: a.text === b.text, budgetOk: budgetOk, replayOk: replay.ok, peak: snap.highWater, applied: snap.applied };
 })();
 }
 

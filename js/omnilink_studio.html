@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evelyn OmniLink // Universal Hardware Salvage, Vape Reprogrammer &amp; USB Controller Patchbay</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #121821;
+    --border: #283445;
+    --accent: #4fe39b;
+    --amber: #f0b44c;
+    --danger: #f06565;
+    --text: #e6edf3;
+    --muted: #8b9bb0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0 auto;
+    padding: 14px;
+    max-width: 1220px;
+    line-height: 1.42;
+  }
+  h1 { font-size: 1.22rem; color: var(--accent); margin: 0 0 4px 0; letter-spacing: 0.02em; }
+  h2 { font-size: 0.94rem; color: var(--amber); margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.04em; }
+  .sub { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 12px; }
+  @media (max-width: 880px) { .grid2 { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); padding: 12px; margin-bottom: 12px; border-radius: 4px; }
+  .row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-bottom: 8px; }
+  button, select, input, textarea {
+    background: #17202c;
+    color: var(--text);
+    border: 1px solid #35465c;
+    padding: 6px 10px;
+    font-family: inherit;
+    font-size: 12px;
+    border-radius: 3px;
+  }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: #194d37; border-color: var(--accent); font-weight: bold; }
+  button.amber { background: #4f3915; border-color: var(--amber); }
+  button.danger { background: #4d1d1d; border-color: var(--danger); }
+  .pill { display: inline-block; padding: 2px 7px; border: 1px solid #35465c; background: #16202b; font-size: 11px; margin: 2px 4px 2px 0; border-radius: 3px; }
+  .pill.ok { border-color: #2f7d58; color: #9bf5c6; }
+  .pill.warn { border-color: #8a6523; color: #f7d188; }
+  .controls-deck { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; margin-top: 8px; }
+  .ctrl-tile { background: #0e141c; border: 1px solid #253142; padding: 9px; border-radius: 4px; display: flex; flex-direction: column; gap: 6px; }
+  .ctrl-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); }
+  .ctrl-val { font-size: 13px; color: var(--accent); font-weight: bold; }
+  .knob-wrap { display: flex; align-items: center; gap: 10px; }
+  canvas.knob-dial { cursor: ns-resize; background: #0a0e14; border-radius: 50%; border: 1px solid #2c3b4f; }
+  canvas.xypad { cursor: crosshair; background: #090d13; border: 1px solid #35465c; width: 100%; height: 110px; border-radius: 3px; }
+  input[type="range"] { width: 100%; accent-color: #4fe39b; padding: 0; }
+  .log {
+    white-space: pre-wrap;
+    background: #070a0e;
+    border: 1px solid #202a38;
+    padding: 9px;
+    font-size: 11.5px;
+    color: #b7f5d2;
+    max-height: 210px;
+    overflow-y: auto;
+  }
+  textarea { width: 100%; min-height: 108px; font-size: 11.5px; line-height: 1.38; }
+  .learn-btn { font-size: 10px; padding: 2px 6px; }
+  .learn-btn.armed { background: #6b4b12; border-color: #ffca57; color: #fff; }
+  .modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 8, 12, 0.86);
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-box {
+    max-width: 580px;
+    width: 100%;
+    background: #141923;
+    border: 2px solid var(--danger);
+    border-radius: 6px;
+    padding: 18px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.75);
+  }
+  .modal-title { color: #ff7b7b; font-size: 1rem; font-weight: bold; margin: 0 0 10px 0; }
+  .modal-body { font-size: 12.5px; color: var(--text); line-height: 1.5; margin-bottom: 14px; }
+</style>
+</head>
+<body>
+  <!-- MANDATORY POST-"YES" BACKUP WARNING POPUP MODAL -->
+  <div id="backupWarningModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-box">
+      <div id="modalTitle" class="modal-title">&#9888; MANDATORY BACKUP &amp; FULL-ROM REFLASH WARNING</div>
+      <div class="modal-body">
+        <p style="margin:0 0 8px 0">
+          <strong>STOP &amp; VERIFY YOUR BACKUPS FIRST:</strong> Please ensure that you have backed up <strong>everything you care about</strong> from this connected device before proceeding.
+        </p>
+        <p style="margin:0;color:#ffd599">
+          If Evelyn's Incursion Sentinel detects or notices <strong>any</strong> unauthorized bootloader, rootkit, trojan, BadUSB keystroke injector, or anything else on the device that could put your computer at risk, <strong>the device will be completely wiped, formatted across all flash/storage sectors, and reflashed directly to the ROM with a new Firmware / KaizOS.</strong>
+        </p>
+      </div>
+      <div class="row" style="justify-content:flex-end;margin-bottom:0">
+        <button id="btnModalCancel">Cancel &mdash; Let Me Back Up My Device First</button>
+        <button id="btnModalConfirmWipe" class="danger">I Backed Up Everything &mdash; Scan &amp; Format/Reflash ROM If Risk Detected</button>
+      </div>
+    </div>
+  </div>
+  <h1>EVELYN SOVEREIGN OMNILINK // UNIVERSAL HARDWARE, VAPE SALVAGE &amp; USB CONTROLLER PATCHBAY</h1>
+  <div class="sub">
+    100% Offline &amp; file:// Safe. Connects across USB-A/B/Mini/Micro/USB-C OTG, RS-232/TTL/SWD Serial, IEEE-1284 Parallel, 38 kHz Audio-Jack Infrared, &amp; AFSK/Viterbi/ISM Radio.
+  </div>
+
+  <!-- 1. HOST TRANSPORT DISCOVERY BAR -->
+  <div class="card">
+    <h2>1. Host Device Transport Discovery (What This Evelyn Device Can Connect To)</h2>
+    <div id="hostTransportBar" class="row">Scanning host buses...</div>
+    <div class="row">
+      <button id="btnRescanHost">Re-Scan Host Transports</button>
+      <button id="btnLiveWebSerial">Live WebSerial Port...</button>
+      <button id="btnLiveWebUsb">Live WebUSB Device...</button>
+      <button id="btnLiveWebHid">Live WebHID Device...</button>
+      <button id="btnLiveWebMidi">Enable Live USB Knob/Fader Controllers (WebMIDI)</button>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <!-- LEFT COLUMN: TARGET PROBE + REPROGRAMMER -->
+    <div>
+      <div class="card">
+        <h2>2. Connect &amp; Ascertain Target Comprehension (L0 &rarr; L5)</h2>
+        <div class="row">
+          <select id="selBenchTarget" style="flex:1">
+            <option value="smart_vape_py32">Smart Screen Vape: Puya PY32 Cortex-M0+ + 8MB W25Q64 Flash (SWD / USB-C)</option>
+            <option value="infected_badusb_vape">[THREAT TEST] Infected Vape / BadUSB Cable (Hooked Bootloader Rootkit + Hidden HID Trojan!)</option>
+            <option value="smart_vape_riscv">Smart Vape / Salvage MCU: WCH CH32V003 RISC-V Bootloader (USB 4348:55E0)</option>
+            <option value="charge_only_vape">Charge-Only Disposable Vape (Floating USB-C D+/D- &rarr; Shows 2-Pad SWD Guide)</option>
+            <option value="parallel_lpt1">1995 PC IEEE-1284 Parallel Port Rig (LPT1 0x378 Relay / SPI / SWD Bitbang)</option>
+            <option value="infrared_38k">38 kHz Infrared Target (Dual-LED Stereo Audio-Jack Blaster / NEC IR)</option>
+            <option value="radio_afsk">Walkie-Talkie / LoRa Radio Node (Rate-1/2 K=5 Viterbi FEC AFSK + KISS)</option>
+            <option value="cnc_braille">Salvaged Stepper G-Code Embosser (Soda-Can UEB Braille &amp; PCB Mill)</option>
+          </select>
+          <button id="btnConnectTarget" class="primary">Probe &amp; Classify</button>
+        </div>
+        <div id="comprehensionReport" class="log" style="min-height:105px">Select a target or live port and click "Probe &amp; Classify".</div>
+      </div>
+
+      <div class="card" style="border-color:#5c2b2b">
+        <h2 style="color:#ff8585">2B. Incursion Sentinel: Rootkit / Bootloader / Trojan Scanner &amp; Auto-ROM Sanitizer</h2>
+        <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px">
+          Enable active scanning for unauthorized bootloaders, SRAM trampolines, rootkits, hidden PE/ELF binaries, and BadUSB HID keystroke trojans?
+        </div>
+        <div class="row">
+          <button id="btnSentinelYes" class="danger">YES &mdash; Enable Incursion Scan &amp; Full-ROM Wipe Protection</button>
+          <button id="btnSimulateRuntimeAttack" class="amber">Simulate Live Mid-Session BadUSB Incursion</button>
+          <span id="sentinelStatusPill" class="pill warn">Sentinel Auto-Wipe: UNARMED (Click YES)</span>
+        </div>
+        <div id="sentinelReport" class="log" style="min-height:82px;color:#ffd6d6">Click "YES" above to review the mandatory backup warning popup and arm automatic rootkit/trojan ROM sanitization.</div>
+      </div>
+
+      <div class="card">
+        <h2>3. Safe Non-Brick Firmware &amp; Vape Salvage Reprogrammer</h2>
+        <div class="row">
+          <select id="selPersonality" style="flex:1">
+            <option value="vape_wutaeb_pocket_synth">WuTaeB &amp; Neo Kaizostria Relic Pocket Synth (PWM + Knob Control)</option>
+            <option value="vape_solar_agri_sensor">Off-Grid Solar, Temp &amp; Soil Moisture Guard (Color SPI LCD)</option>
+            <option value="vape_medical_drip_metronome">Austere Clinic Parkland IV Drip &amp; 110 BPM CPR Metronome</option>
+            <option value="vape_4reg_ternary_reflex">4-Register Zero-RAM Ternary AI Reflex Node (Streams W25Q64 Flash!)</option>
+            <option value="vape_usb_knob_button_controller">Turn Vape / Salvage PCB Into a Master USB/Serial Knob Controller</option>
+          </select>
+        </div>
+        <div class="row">
+          <button id="btnReflash" class="amber">Backup Flash + Heater-Kill Verify + Program Target</button>
+          <button id="btnRollback" class="danger">1-Click Undo Vault Rollback</button>
+          <button id="btnPlayIrOrAfsk">Audition Live 38kHz IR / AFSK Audio Burst</button>
+        </div>
+        <div id="flashReport" class="log" style="min-height:95px">Undo Vault ready. Every write snapshots CRC32 + SHA-256 and enforces the Heater-MOSFET Hard-Kill prologue.</div>
+      </div>
+    </div>
+
+    <!-- RIGHT COLUMN: AUTO-SYNTHESIZED KNOBS, SLIDERS, XY PAD & PRESETS -->
+    <div>
+      <div class="card">
+        <h2>4. Auto-Synthesized Preset Menu, Knobs, Sliders, Toggles &amp; XY Pad</h2>
+        <div class="row">
+          <strong>Default Preset Menu:</strong>
+          <select id="selPreset" style="flex:1"></select>
+          <button id="btnApplyPreset" class="primary">Load Preset</button>
+        </div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:6px">
+          Drag rotary knobs vertically, move faders/XY pad, or click <strong>[USB Learn]</strong> on any control and wiggle a plugged-in USB Gamepad or USB Knob/Fader!
+        </div>
+        <div id="surfaceContainer" class="controls-deck"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. MASTER USB CONTROLLER PATCHBAY + LIVE JAVASCRIPT API -->
+  <div class="grid2">
+    <div class="card">
+      <h2>5. Master USB Controller Patchbay (External Controllers &rarr; Any Target)</h2>
+      <div class="row">
+        <span id="gamepadStatus" class="pill">USB Gamepads: polling...</span>
+        <span id="midiStatus" class="pill">USB Knob/Fader Surface: virtual + WebMIDI ready</span>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <span style="font-size:11px;color:var(--muted)">Test Virtual USB Master Controller Input (or move a real USB Gamepad!):</span>
+      </div>
+      <div class="row">
+        <label style="font-size:11px">USB Knob #1 (`knob:1`): <input type="range" id="simUsbKnob1" min="0" max="127" value="64" style="width:120px"></label>
+        <label style="font-size:11px">USB Gamepad Stick X (`axis:0`): <input type="range" id="simUsbAxis0" min="-100" max="100" value="0" style="width:120px"></label>
+        <button id="simUsbPad36">Tap USB Pad #36 (`pad:36`)</button>
+      </div>
+      <div id="bindingsReport" class="log" style="min-height:90px">No controller bindings yet. Click [USB Learn] on any knob/slider above or run code on the right!</div>
+    </div>
+
+    <div class="card">
+      <h2>6. Programmable JavaScript OmniLink API Console</h2>
+      <textarea id="apiCodeIn">// Bind Master USB Knob #1 (with exponential pitch curve) to the active device's first knob:
+var firstKnob = activeSurface.controls[0].id;
+omni.bindController({
+  controllerId: "virtual_usb_surface",
+  source: "knob:1",
+  targetDeviceId: activeDeviceId,
+  targetControl: firstKnob,
+  curve: "exponential",
+  softTakeover: false
+});
+// Simulate turning USB Knob #1 to 96/127 (0xB0, 0x01, 0x60):
+omni.ingestUsbKnobPadBytes("virtual_usb_surface", [0xB0, 1, 96]);
+return { boundTo: firstKnob, newVal: omni.devices[activeDeviceId].values[firstKnob] };</textarea>
+      <div class="row" style="margin-top:6px">
+        <button id="btnRunApiCode" class="primary">Run Code Against OmniLink API</button>
+      </div>
+      <div id="wireLog" class="log" style="min-height:80px">Live Wire-Protocol Frame Log...</div>
+    </div>
+  </div>
+
+<script src="evelyn_kernel.js"></script>
+<script src="evelyn_fec_mesh_cluster.js"></script>
+<script src="evelyn_omnilink_bridge.js"></script>
+<script>
+(function () {
+  "use strict";
+  function $(id) { return document.getElementById(id); }
+
+  var omni = new EvelynOmniLink.OmniLinkHost();
+  omni.attachMasterController({ id: "virtual_usb_surface", name: "Virtual USB Class-Compliant Knob/Pad Surface", kind: "usb_knob_fader_surface" });
+
+  var activeDeviceId = null;
+  var activeSurface = null;
+  var liveSerialWriter = null;
+
+  var BENCH_DESCRIPTORS = {
+    smart_vape_py32: {
+      id: "vape_py32_01",
+      name: "Salvaged Color-Screen Vape (Puya PY32F030 + 8MB W25Q64 SPI NOR)",
+      transport: "serial",
+      connector: "usb_c",
+      swdDpidr: "0x0bc11477",
+      jedecFlashId: "ef4017",
+      cellVolts: 3.86,
+      coilConnected: false
+    },
+    infected_badusb_vape: (function () {
+      /* Simulated compromised smart vape with:
+       *  1. ARM Reset_Handler hooked into SRAM rootkit trampoline (0x20000101),
+       *  2. Hidden USB HID Keyboard descriptor (UsagePage 0x01, Usage 0x06),
+       *  3. Staged BadUSB PowerShell trojan string inside flash! */
+      var malFlash = new Uint8Array(256);
+      var dv = new DataView(malFlash.buffer);
+      dv.setUint32(0x00, 0x20000C00, true);
+      dv.setUint32(0x04, 0x20000101, true); /* Hooked SRAM bootkit vector! */
+      var payload = "BOOTKIT_HOOK GUI+R powershell -enc SQBuAHYAbwBrAGUA";
+      for (var i = 0; i < payload.length; i++) malFlash[0x40 + i] = payload.charCodeAt(i);
+      return {
+        id: "vape_infected_01",
+        name: "Suspicious Found Smart Vape (USB-C + 8MB W25Q64)",
+        family: "smart_screen_vape",
+        transport: "usb",
+        connector: "usb_c",
+        swdDpidr: "0x0bc11477",
+        jedecFlashId: "ef4017",
+        hidReportDescriptor: new Uint8Array([0x05, 0x01, 0x09, 0x06, 0x75, 0x08, 0x95, 0x08, 0x81, 0x02]),
+        initialFlashBytes: malFlash,
+        cellVolts: 3.85,
+        coilConnected: false
+      };
+    })(),
+    smart_vape_riscv: {
+      id: "vape_ch32v_01",
+      name: "Smart Vape / Salvage Board (WCH CH32V003 RISC-V ISP)",
+      transport: "usb",
+      connector: "usb_c",
+      vidPid: "4348:55e0",
+      cellVolts: 3.91,
+      coilConnected: false
+    },
+    charge_only_vape: {
+      id: "vape_chg_only",
+      name: "Basic Disposable Vape (USB-C Charge-Only Port)",
+      transport: "usb",
+      connector: "usb_c",
+      usbDataLinesActive: false,
+      cellVolts: 3.74,
+      coilConnected: true
+    },
+    parallel_lpt1: {
+      id: "lpt1_rig",
+      name: "1995 PC IEEE-1284 Parallel Port Relay & Bitbang Programmer (0x378)",
+      transport: "parallel",
+      connector: "db25_ieee1284",
+      basePort: 0x0378
+    },
+    infrared_38k: {
+      id: "ir_38k_blaster",
+      name: "38 kHz Dual-LED Stereo Audio-Jack Infrared Target",
+      transport: "infrared",
+      connector: "audio_3_5mm_dual_ir_led"
+    },
+    radio_afsk: {
+      id: "radio_walkie_fec",
+      name: "Walkie-Talkie / LoRa Packet Radio (Rate-1/2 K=5 Viterbi FEC)",
+      transport: "radio",
+      connector: "aux_afsk_or_usb_kiss",
+      uartBanner: "+OK LoRa KISS READY"
+    },
+    cnc_braille: {
+      id: "cnc_braille_01",
+      name: "Salvaged DVD-Stepper UEB Braille Foil Embosser",
+      transport: "serial",
+      connector: "mini_usb",
+      uartBanner: "FIRMWARE_NAME:Grbl 1.1h Salvage"
+    }
+  };
+
+  function renderHostCapabilities() {
+    var caps = omni.scanHostTransports();
+    var t = caps.transports;
+    $("hostTransportBar").innerHTML =
+      "<span class='pill ok'>USB (A/B/Mini/Micro/USB-C OTG): " + (t.usb.available ? "READY" : "standby") + "</span>" +
+      "<span class='pill ok'>Serial (UART/RS-232/SWD): " + (t.serial.available ? "READY" : "sim/file") + "</span>" +
+      "<span class='pill " + (t.parallel.available ? "ok" : "warn") + "'>Parallel (IEEE-1284 Brick-Guarded): " + (t.parallel.available ? "NATIVE" : "emulated") + "</span>" +
+      "<span class='pill ok'>Infrared (38kHz Audio-LED / NEC): " + (t.infrared.available ? "READY" : "offline") + "</span>" +
+      "<span class='pill ok'>Radio (Viterbi-FEC AFSK / OOK / BLE): READY</span>";
+  }
+
+  function renderBindings() {
+    if (!omni.bindings.length) {
+      $("bindingsReport").textContent = omni.learnPending
+        ? ("WAITING FOR USB INPUT -> Move any knob, slider, stick, or button to bind to [" + omni.learnPending.targetControl + "]...")
+        : "No active controller bindings. Click [USB Learn] on any control tile!";
+      return;
+    }
+    var lines = [];
+    for (var i = 0; i < omni.bindings.length; i++) {
+      var b = omni.bindings[i];
+      lines.push("[" + b.id + "] " + b.controllerId + " (" + b.source + ") --> " + b.targetDeviceId + "." + b.targetControl + " [curve=" + (b.curve || "auto") + (b.softTakeover ? ", softTakeover" : "") + "]");
+    }
+    $("bindingsReport").textContent = lines.join("\n");
+  }
+
+  function drawKnobCanvas(cv, norm01) {
+    var ctx = cv.getContext("2d");
+    var w = cv.width, h = cv.height, cx = w / 2, cy = h / 2, r = Math.min(cx, cy) - 5;
+    ctx.clearRect(0, 0, w, h);
+    var startA = Math.PI * 0.75;
+    var endA = Math.PI * 2.25;
+    var curA = startA + (endA - startA) * Math.max(0, Math.min(1, norm01));
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, startA, endA);
+    ctx.strokeStyle = "#2b394d";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, startA, curA);
+    ctx.strokeStyle = "#4fe39b";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(curA) * (r - 3), cy + Math.sin(curA) * (r - 3));
+    ctx.strokeStyle = "#f0b44c";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  function drawXyCanvas(cv, xNorm, yNorm) {
+    var ctx = cv.getContext("2d");
+    var w = cv.width, h = cv.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = "#1d2836";
+    ctx.beginPath();
+    ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h);
+    ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
+    ctx.stroke();
+    var px = xNorm * w, py = (1 - yNorm) * h;
+    ctx.beginPath();
+    ctx.arc(px, py, 6, 0, Math.PI * 2);
+    ctx.fillStyle = "#4fe39b";
+    ctx.fill();
+  }
+
+  function renderControlSurface() {
+    var box = $("surfaceContainer");
+    box.innerHTML = "";
+    if (!activeDeviceId || !omni.devices[activeDeviceId]) return;
+    var dev = omni.devices[activeDeviceId];
+    activeSurface = dev.surface;
+
+    /* Populate presets dropdown */
+    var pSel = $("selPreset");
+    pSel.innerHTML = "";
+    for (var p = 0; p < dev.surface.presets.length; p++) {
+      var opt = document.createElement("option");
+      opt.value = dev.surface.presets[p].id;
+      opt.textContent = dev.surface.presets[p].name;
+      pSel.appendChild(opt);
+    }
+
+    dev.surface.controls.forEach(function (ctrl) {
+      var tile = document.createElement("div");
+      tile.className = "ctrl-tile";
+      var head = document.createElement("div");
+      head.className = "ctrl-head";
+      var titleSpan = document.createElement("span");
+      titleSpan.textContent = ctrl.label;
+      var learnBtn = document.createElement("button");
+      learnBtn.className = "learn-btn";
+      learnBtn.textContent = "USB Learn";
+      learnBtn.onclick = function () {
+        learnBtn.className = "learn-btn armed";
+        learnBtn.textContent = "Move USB...";
+        omni.startControllerLearn(activeDeviceId, ctrl.id, {}, function () {
+          renderControlSurface();
+          renderBindings();
+        });
+        renderBindings();
+      };
+      head.appendChild(titleSpan);
+      head.appendChild(learnBtn);
+      tile.appendChild(head);
+
+      var valDiv = document.createElement("div");
+      valDiv.className = "ctrl-val";
+      valDiv.id = "val_" + ctrl.id;
+      var curVal = dev.values[ctrl.id];
+
+      if (ctrl.kind === "knob") {
+        valDiv.textContent = curVal + (ctrl.unit ? " " + ctrl.unit : "");
+        var wrap = document.createElement("div");
+        wrap.className = "knob-wrap";
+        var cv = document.createElement("canvas");
+        cv.width = 52; cv.height = 52;
+        cv.className = "knob-dial";
+        var norm = (curVal - ctrl.min) / Math.max(1e-6, ctrl.max - ctrl.min);
+        drawKnobCanvas(cv, norm);
+
+        var sliderFallback = document.createElement("input");
+        sliderFallback.type = "range";
+        sliderFallback.min = ctrl.min;
+        sliderFallback.max = ctrl.max;
+        sliderFallback.step = ctrl.curve === "stepped" ? "1" : String((ctrl.max - ctrl.min) / 200);
+        sliderFallback.value = curVal;
+        sliderFallback.oninput = function () {
+          omni.setControl(activeDeviceId, ctrl.id, Number(this.value));
+        };
+        cv.onmousedown = function (ev) {
+          var startY = ev.clientY, startVal = Number(dev.values[ctrl.id]);
+          function mv(e2) {
+            var dy = startY - e2.clientY;
+            var next = startVal + (dy / 120) * (ctrl.max - ctrl.min);
+            omni.setControl(activeDeviceId, ctrl.id, next);
+          }
+          function up() { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); }
+          window.addEventListener("mousemove", mv);
+          window.addEventListener("mouseup", up);
+        };
+        wrap.appendChild(cv);
+        wrap.appendChild(sliderFallback);
+        tile.appendChild(wrap);
+        tile.appendChild(valDiv);
+        tile._refresh = function (v) {
+          valDiv.textContent = v + (ctrl.unit ? " " + ctrl.unit : "");
+          sliderFallback.value = v;
+          drawKnobCanvas(cv, (v - ctrl.min) / Math.max(1e-6, ctrl.max - ctrl.min));
+        };
+      } else if (ctrl.kind === "slider") {
+        valDiv.textContent = curVal + (ctrl.unit ? " " + ctrl.unit : "");
+        var rng = document.createElement("input");
+        rng.type = "range";
+        rng.min = ctrl.min;
+        rng.max = ctrl.max;
+        rng.step = ctrl.curve === "stepped" ? "1" : "0.5";
+        rng.value = curVal;
+        rng.oninput = function () { omni.setControl(activeDeviceId, ctrl.id, Number(this.value)); };
+        tile.appendChild(rng);
+        tile.appendChild(valDiv);
+        tile._refresh = function (v) {
+          valDiv.textContent = v + (ctrl.unit ? " " + ctrl.unit : "");
+          rng.value = v;
+        };
+      } else if (ctrl.kind === "xypad") {
+        valDiv.textContent = "X: " + curVal.x + " | Y: " + curVal.y;
+        var xyCv = document.createElement("canvas");
+        xyCv.width = 180; xyCv.height = 100;
+        xyCv.className = "xypad";
+        drawXyCanvas(xyCv, (curVal.x - ctrl.minX) / (ctrl.maxX - ctrl.minX), (curVal.y - ctrl.minY) / (ctrl.maxY - ctrl.minY));
+        function setFromMouse(e) {
+          var rect = xyCv.getBoundingClientRect();
+          var nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          var ny = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
+          omni.setControl(activeDeviceId, ctrl.id, {
+            x: ctrl.minX + nx * (ctrl.maxX - ctrl.minX),
+            y: ctrl.minY + ny * (ctrl.maxY - ctrl.minY)
+          });
+        }
+        xyCv.onmousedown = function (e) {
+          setFromMouse(e);
+          function mv(e2) { setFromMouse(e2); }
+          function up() { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); }
+          window.addEventListener("mousemove", mv);
+          window.addEventListener("mouseup", up);
+        };
+        tile.appendChild(xyCv);
+        tile.appendChild(valDiv);
+        tile._refresh = function (v) {
+          valDiv.textContent = "X: " + v.x + " | Y: " + v.y;
+          drawXyCanvas(xyCv, (v.x - ctrl.minX) / (ctrl.maxX - ctrl.minX), (v.y - ctrl.minY) / (ctrl.maxY - ctrl.minY));
+        };
+      } else if (ctrl.kind === "toggle" || ctrl.kind === "button") {
+        var btn = document.createElement("button");
+        btn.className = curVal ? "primary" : "";
+        btn.textContent = ctrl.kind === "button" ? "TRIGGER PULSE" : (curVal ? "ON (ACTIVE)" : "OFF");
+        btn.onclick = function () {
+          var nextV = ctrl.kind === "button" ? 1 : (dev.values[ctrl.id] ? 0 : 1);
+          var r = omni.setControl(activeDeviceId, ctrl.id, nextV);
+          if (r && r.blockedBySafetyLock) {
+            $("wireLog").textContent = "[SAFETY INTERLOCK] Blocked attempt to unlock Heater MOSFET Kill Lock!";
+          }
+        };
+        tile.appendChild(btn);
+        tile._refresh = function (v) {
+          btn.className = v ? "primary" : "";
+          btn.textContent = ctrl.kind === "button" ? "TRIGGER PULSE" : (v ? "ON (ACTIVE)" : "OFF");
+        };
+      }
+      tile.id = "tile_" + ctrl.id;
+      box.appendChild(tile);
+    });
+  }
+
+  omni.onEvent(function (ev) {
+    if (ev.type === "control_changed" && ev.detail.deviceId === activeDeviceId) {
+      var t = $("tile_" + ev.detail.controlId);
+      if (t && t._refresh) t._refresh(ev.detail.value);
+      var w = ev.detail.wire;
+      $("wireLog").textContent =
+        "[" + w.wireType + "] " + ev.detail.controlId + " => " + JSON.stringify(ev.detail.value) + "\n" +
+        (w.text ? ("ASCII: " + w.text.trim()) : ("Bytes: " + Array.prototype.map.call(w.bytes || [], function (b) { return ("0" + b.toString(16).toUpperCase()).slice(-2); }).join(" ")));
+    }
+  });
+
+  function connectSelectedDescriptor(desc, sendFn) {
+    var res = omni.connectAndProbe(desc, sendFn);
+    activeDeviceId = res.profile.id;
+    var p = res.profile;
+    var lines = [
+      "DEVICE     : " + p.name,
+      "TRANSPORT  : " + p.transport.toUpperCase() + " via " + p.connectorSpec.label + " (" + p.connectorSpec.dataLines + ")",
+      "LEVEL      : " + p.comprehensionCode + " (" + Math.round(p.comprehensionScore01 * 100) + "% confidence) — " + p.comprehensionLabel,
+      "PROTOCOLS  : " + (p.protocols.join(", ") || "passive"),
+      "FLASH CAP  : " + (p.totalFlashBytes ? (Math.round(p.totalFlashBytes / 1024) + " KB" + (p.externalSpiFlash ? " [incl. " + p.externalSpiFlash.chip + " -> " + (p.externalSpiFlash.ternaryWeightCapacity / 1e6).toFixed(1) + "M ternary weights!]" : "")) : "N/A")
+    ];
+    if (!p.safetyAudit.safeToFlash) {
+      lines.push("SAFETY WARN: " + p.safetyAudit.issues.join(" | "));
+    }
+    if (p.salvageGuide) {
+      lines.push("\nSALVAGE WIRING UNLOCK:\n  " + p.salvageGuide.whyNoUsbData + "\n  " + p.salvageGuide.nonDestructiveBridge.join("\n  "));
+    }
+    $("comprehensionReport").textContent = lines.join("\n");
+    renderControlSurface();
+    renderBindings();
+    if (armedConsentToken && armedConsentToken.userConfirmedBackupWarningPopup) {
+      runSentinelScanAndAutoSanitize();
+    } else {
+      var previewScan = EvelynOmniLink.scanDeviceForIncursions(desc, omni.devices[activeDeviceId].simulatedFlash);
+      if (!previewScan.clean) {
+        $("sentinelReport").textContent =
+          "ALERT: " + previewScan.threatCount + " HOST-RISK THREAT(S) DETECTED ON DEVICE:\n  - " +
+          previewScan.findings.map(function (f) { return "[" + f.severity + "] " + f.id + ": " + f.description; }).join("\n  - ") +
+          "\n\nClick 'YES — Enable Incursion Scan & Full-ROM Wipe Protection' above to confirm backup & wipe this device clean!";
+      } else {
+        $("sentinelReport").textContent = "Passive pre-scan clean (0 bootkits/rootkits/trojans detected). Click YES to arm active runtime protection.";
+      }
+    }
+  }
+
+  var pendingPopupState = null;
+  var armedConsentToken = null;
+
+  function runSentinelScanAndAutoSanitize() {
+    if (!activeDeviceId || !armedConsentToken) return;
+    var cleanTargetRom = $("selPersonality").value || "vape_solar_agri_sensor";
+    var res = omni.scanAndSanitizeIfCompromised(activeDeviceId, armedConsentToken, cleanTargetRom);
+    if (!res.compromised) {
+      $("sentinelReport").textContent =
+        "[SENTINEL ARMED & VERIFIED CLEAN] Scanned vector table, bootloader, HID descriptors & flash sectors: 0 threats found. Monitoring live frames...";
+    } else if (res.wipedAndReflashed) {
+      $("sentinelReport").textContent =
+        "!!! HOST-RISK INCURSION NEUTRALIZED — DEVICE COMPLETELY WIPED & REFLASHED TO KAIZOS ROM !!!\n" +
+        "  Threats Destroyed  : " + res.scan.findings.map(function (f) { return f.id; }).join(", ") + "\n" +
+        "  Quarantined Hash   : " + res.sanitization.quarantinedMalwareSha256.slice(0, 24) + "... (Undo Vault purged)\n" +
+        "  Wipe Passes        : Pass 1 (0x00 Zero-Fill) + Pass 2 (0xC7 SPI NOR Chip Erase -> 0xFF Verified)\n" +
+        "  Firmware / KaizOS  : KaizOS + " + res.sanitization.installedCleanRom + " (" + res.sanitization.arch + ", CRC32=0x" + res.sanitization.cleanRomCrc32.toString(16).toUpperCase() + ")\n" +
+        "  Post-Wipe Scan     : CLEAN (" + res.sanitization.postWipeThreatScanClean + ")";
+    }
+  }
+
+  /* Clicking YES opens the mandatory Backup Warning Popup Screen! */
+  $("btnSentinelYes").onclick = function () {
+    pendingPopupState = omni.createBackupWarningPopupState(true);
+    $("backupWarningModal").className = "modal-backdrop open";
+  };
+  $("btnModalCancel").onclick = function () {
+    pendingPopupState = null;
+    $("backupWarningModal").className = "modal-backdrop";
+    $("sentinelReport").textContent = "Canceled by user. Back up any personal files from the device before enabling Full-ROM Wipe Protection.";
+  };
+  $("btnModalConfirmWipe").onclick = function () {
+    if (!pendingPopupState) return;
+    armedConsentToken = omni.confirmBackupWarningPopup(pendingPopupState);
+    pendingPopupState = null;
+    $("backupWarningModal").className = "modal-backdrop";
+    $("sentinelStatusPill").className = "pill ok";
+    $("sentinelStatusPill").textContent = "Sentinel Auto-Wipe: ARMED (Backup Confirmed)";
+    runSentinelScanAndAutoSanitize();
+  };
+  $("btnSimulateRuntimeAttack").onclick = function () {
+    if (!activeDeviceId) return;
+    if (!armedConsentToken || !armedConsentToken.userConfirmedBackupWarningPopup) {
+      $("sentinelReport").textContent = "Incursion noticed! Click 'YES' and confirm the Backup Warning Popup first so Evelyn is authorized to wipe & reflash the ROM!";
+      pendingPopupState = omni.createBackupWarningPopupState(true);
+      $("backupWarningModal").className = "modal-backdrop open";
+      return;
+    }
+    var r = omni.noticeRuntimeIncursion(
+      activeDeviceId,
+      "GUI+R powershell -enc BADUSB_INCURSION_ATTEMPT",
+      armedConsentToken,
+      $("selPersonality").value || "vape_solar_agri_sensor"
+    );
+    if (r.wipedAndReflashed) {
+      $("sentinelReport").textContent =
+        "!!! LIVE RUNTIME INCURSION CAUGHT MID-SESSION — INSTANT FULL-CHIP WIPE & KAIZOS ROM INSTALLED !!!\n" +
+        "  Caught Threat      : " + r.scan.findings.map(function (f) { return f.id; }).join(", ") + "\n" +
+        "  Firmware / KaizOS  : KaizOS + " + r.sanitization.installedCleanRom + " | Post-Wipe Clean=" + r.sanitization.postWipeThreatScanClean;
+    }
+  };
+
+  $("btnRescanHost").onclick = renderHostCapabilities;
+  $("btnConnectTarget").onclick = function () {
+    connectSelectedDescriptor(BENCH_DESCRIPTORS[$("selBenchTarget").value]);
+  };
+  $("btnApplyPreset").onclick = function () {
+    if (!activeDeviceId) return;
+    var r = omni.applyPreset(activeDeviceId, $("selPreset").value);
+    $("wireLog").textContent = "Loaded Preset: " + r.presetName + " (" + r.appliedControls + " controls updated).";
+  };
+
+  $("btnReflash").onclick = function () {
+    if (!activeDeviceId) return;
+    var pers = $("selPersonality").value;
+    var res = omni.reprogramDevice(activeDeviceId, pers);
+    if (!res.ok) {
+      $("flashReport").textContent = "PROGRAMMING BLOCKED: " + res.reason +
+        (res.issues ? ("\nIssues: " + res.issues.join(", ")) : "") +
+        (res.salvageGuide ? ("\nTip: Wire the 2 SWD pads via USB-TTL or LPT1 to upgrade from L0 to L4!") : "");
+      return;
+    }
+    $("flashReport").textContent =
+      "REPROGRAMMED OK [" + res.mode + " | " + res.arch + "]\n" +
+      "  Personality        : " + res.personality + "\n" +
+      "  Heater-Kill Boot   : VERIFIED (" + res.heaterMosfetKilledAtBoot + ")\n" +
+      "  Bytes & Readback   : " + res.bytesWritten + " B | CRC32=0x" + res.verifiedReadbackCrc32.toString(16).toUpperCase() + " | UF2=" + res.uf2ByteLength + " B\n" +
+      "  Undo Vault Backup  : " + res.backupId + "\n" +
+      "  Intel HEX Head     : " + (res.intelHexPreview || "").split("\n").slice(0, 3).join("  ");
+  };
+
+  $("btnRollback").onclick = function () {
+    if (!activeDeviceId) return;
+    var r = omni.rollbackDevice(activeDeviceId);
+    $("flashReport").textContent = r.ok
+      ? ("UNDO VAULT RESTORED: backup=" + r.restoredBackupId + " | verified CRC32=0x" + r.restoredCrc32.toString(16).toUpperCase())
+      : ("Rollback notice: " + r.reason);
+  };
+
+  $("btnPlayIrOrAfsk").onclick = function () {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { $("flashReport").textContent = "WebAudio unavailable in this environment."; return; }
+    var ctx = new AC();
+    var dev = activeDeviceId ? omni.devices[activeDeviceId] : null;
+    if (dev && dev.profile.transport === "infrared") {
+      var pulses = EvelynOmniLink.InfraredCodec.encodeNecPulsesUs(dev.values.nec_address || 4, dev.values.nec_command || 8);
+      var irPcm = EvelynOmniLink.InfraredCodec.pulsesToStereoAudioBlasterPcm(pulses, ctx.sampleRate);
+      var buf = ctx.createBuffer(2, irPcm.left.length, ctx.sampleRate);
+      buf.getChannelData(0).set(irPcm.left);
+      buf.getChannelData(1).set(irPcm.right);
+      var src = ctx.createBufferSource();
+      src.buffer = buf; src.connect(ctx.destination); src.start();
+      $("flashReport").textContent = "Transmitted Stereo 19kHz Anti-Phase -> 38kHz Dual-LED Infrared NEC Burst (" + irPcm.left.length + " samples @ " + ctx.sampleRate + " Hz)!";
+    } else {
+      var pcm = EvelynOmniLink.RadioCodec.modulateWalkieTalkieFecPcm("EVL:" + (activeDeviceId || "PING"), 24000, 300);
+      var bufR = ctx.createBuffer(1, pcm.length, 24000);
+      bufR.getChannelData(0).set(pcm);
+      var srcR = ctx.createBufferSource();
+      srcR.buffer = bufR; srcR.connect(ctx.destination); srcR.start();
+      $("flashReport").textContent = "Transmitted Rate-1/2 K=5 Soft-Viterbi FEC AFSK Walkie-Talkie Packet (" + pcm.length + " samples @ 24 kHz)!";
+    }
+  };
+
+  /* Live Browser Hardware Connectors (WebSerial, WebUSB, WebHID, WebMIDI, Gamepads) */
+  $("btnLiveWebSerial").onclick = function () {
+    if (!navigator.serial) { $("comprehensionReport").textContent = "WebSerial requires a Chromium-based browser (or use Node CLI /omnilink)."; return; }
+    navigator.serial.requestPort().then(function (port) {
+      return port.open({ baudRate: 115200 }).then(function () {
+        var info = port.getInfo ? port.getInfo() : {};
+        var vp = (info.usbVendorId && info.usbProductId)
+          ? (("000" + info.usbVendorId.toString(16)).slice(-4) + ":" + ("000" + info.usbProductId.toString(16)).slice(-4))
+          : "";
+        connectSelectedDescriptor({
+          id: "webserial_live",
+          name: "Live WebSerial Hardware Port (" + (vp || "UART 115200") + ")",
+          transport: "serial",
+          connector: "usb_c",
+          vidPid: vp
+        }, function (bytes) {
+          if (port.writable && !liveSerialWriter) liveSerialWriter = port.writable.getWriter();
+          if (liveSerialWriter) liveSerialWriter.write(bytes);
+        });
+      });
+    }).catch(function (e) { $("comprehensionReport").textContent = "WebSerial: " + e.message; });
+  };
+
+  $("btnLiveWebUsb").onclick = function () {
+    if (!navigator.usb) { $("comprehensionReport").textContent = "WebUSB not exposed in this browser context."; return; }
+    navigator.usb.requestDevice({ filters: [] }).then(function (dev) {
+      var vp = ("000" + dev.vendorId.toString(16)).slice(-4) + ":" + ("000" + dev.productId.toString(16)).slice(-4);
+      connectSelectedDescriptor({
+        id: "webusb_" + vp,
+        name: (dev.productName || "Live WebUSB Device") + " (" + vp + ")",
+        transport: "usb",
+        connector: "usb_c",
+        vidPid: vp
+      });
+    }).catch(function (e) { $("comprehensionReport").textContent = "WebUSB: " + e.message; });
+  };
+
+  $("btnLiveWebHid").onclick = function () {
+    if (!navigator.hid) { $("comprehensionReport").textContent = "WebHID not exposed in this browser context."; return; }
+    navigator.hid.requestDevice({ filters: [] }).then(function (devs) {
+      if (!devs || !devs.length) return;
+      var d = devs[0];
+      var vp = ("000" + d.vendorId.toString(16)).slice(-4) + ":" + ("000" + d.productId.toString(16)).slice(-4);
+      connectSelectedDescriptor({
+        id: "webhid_" + vp,
+        name: (d.productName || "Live USB HID Device") + " (" + vp + ")",
+        transport: "usb",
+        connector: "usb_a",
+        vidPid: vp
+      });
+    }).catch(function (e) { $("comprehensionReport").textContent = "WebHID: " + e.message; });
+  };
+
+  $("btnLiveWebMidi").onclick = function () {
+    if (!navigator.requestMIDIAccess) { $("midiStatus").textContent = "WebMIDI unavailable (use Virtual USB Knob or Gamepad)"; return; }
+    navigator.requestMIDIAccess().then(function (midi) {
+      var count = 0;
+      midi.inputs.forEach(function (inp) {
+        count++;
+        var cid = "usb_surface_" + count;
+        omni.attachMasterController({ id: cid, name: inp.name || "USB Knob/Fader Surface", kind: "usb_knob_fader_surface" });
+        inp.onmidimessage = function (msg) { omni.ingestUsbKnobPadBytes(cid, msg.data); };
+      });
+      $("midiStatus").textContent = "Live USB Knob/Fader Surfaces connected: " + count;
+    }).catch(function (e) { $("midiStatus").textContent = "USB Surface error: " + e.message; });
+  };
+
+  /* Virtual Master USB Controls + Live Browser USB Gamepad Polling */
+  $("simUsbKnob1").oninput = function () {
+    omni.ingestUsbKnobPadBytes("virtual_usb_surface", [0xB0, 1, Number(this.value) & 127]);
+  };
+  $("simUsbAxis0").oninput = function () {
+    omni.pollUsbGamepadSnapshot("virtual_usb_gamepad", { axes: [Number(this.value) / 100.0], buttons: [] });
+  };
+  $("simUsbPad36").onclick = function () {
+    omni.ingestUsbKnobPadBytes("virtual_usb_surface", [0x90, 36, 120]);
+  };
+
+  setInterval(function () {
+    if (!navigator.getGamepads) return;
+    var pads = navigator.getGamepads() || [];
+    var liveCount = 0;
+    for (var i = 0; i < pads.length; i++) {
+      if (pads[i] && pads[i].connected) {
+        liveCount++;
+        omni.pollUsbGamepadSnapshot("usb_gamepad_" + i, pads[i]);
+      }
+    }
+    $("gamepadStatus").textContent = "USB Gamepads active: " + liveCount;
+  }, 60);
+
+  $("btnRunApiCode").onclick = function () {
+    try {
+      var fn = new Function("omni", "EvelynOmniLink", "activeDeviceId", "activeSurface", $("apiCodeIn").value);
+      var out = fn(omni, EvelynOmniLink, activeDeviceId, activeSurface);
+      renderBindings();
+      $("wireLog").textContent = "API Result: " + JSON.stringify(out, null, 2);
+    } catch (eApi) {
+      $("wireLog").textContent = "API Error: " + eApi.message;
+    }
+  };
+
+  renderHostCapabilities();
+  connectSelectedDescriptor(BENCH_DESCRIPTORS.smart_vape_py32);
+})();
+</script>
+</body>
+</html>

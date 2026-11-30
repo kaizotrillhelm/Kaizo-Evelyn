@@ -98,7 +98,41 @@ R.forEach(function (r) {
     });
     if (r.calls_detail) ok(r.calls_detail.length === r.calls, L + ": calls_detail has " + r.calls_detail.length + " entries for " + r.calls + " calls");
   }
+  /* schema 3: TTFT / metrics keys must exist (values may be null when the stream driver was off) */
+  if ((r.schema || 1) >= 3) {
+    ["ttftMs", "promptTps", "decodeTps", "cachedTokens", "metrics"].forEach(function (f) {
+      ok(r[f] !== undefined, L + ": schema 3 field " + f + " is missing");
+    });
+    if (r.metrics && r.metrics.budget_ok === false) ok(false, L + ": budget_ok is false (peak managed > applied)");
+  }
+
+  /* schema 4: prequential fault area and pasted-note program bytes */
+  if ((r.schema || 1) >= 4) {
+    ok(typeof r.prequentialFaults === "number" && r.prequentialFaults >= 0, L + ": schema 4 field prequentialFaults is missing or negative");
+    ok(typeof r.programBytes === "number" && r.programBytes >= 0, L + ": schema 4 field programBytes is missing or negative");
+    if (r.cond === "alone" || r.cond === "loop") ok(r.programBytes === 0, L + ": a notes-off setup has programBytes " + r.programBytes);
+    if (r.heldOutSealOk === false) err(L + ": held-out seal failed: " + (r.heldOutSealReason || "skill note matches task code"));
+  }
 });
+
+/* Same-order setup comparison (schema 4): sum prequentialFaults + programBytes per cond. */
+if (schema >= 4) {
+  var byCond = {};
+  R.forEach(function (r) {
+    if (r.kind !== "code") return;
+    if (!byCond[r.cond]) byCond[r.cond] = { faults: 0, bytes: 0, n: 0 };
+    byCond[r.cond].faults += r.prequentialFaults || 0;
+    byCond[r.cond].bytes += r.programBytes || 0;
+    byCond[r.cond].n += 1;
+  });
+  var condNames = Object.keys(byCond);
+  if (condNames.length >= 2) {
+    checks++;
+    console.log("mdl setup totals (prequentialFaults+programBytes): " + condNames.map(function (c) {
+      return c + "=" + (byCond[c].faults + byCond[c].bytes) + " (f=" + byCond[c].faults + ",b=" + byCond[c].bytes + ",n=" + byCond[c].n + ")";
+    }).join("; "));
+  }
+}
 
 /* the number of runs per suite against the plan */
 var planned = { basic: 32 + 18, three: 30, photo: 10 };

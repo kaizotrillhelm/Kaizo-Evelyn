@@ -1,55 +1,22 @@
-/* evelyn_inkling_agent.js - Evelyn as the fast path, the retrieval and the checker around a local Inkling.
-
-   Inkling runs as an OpenAI-compatible server on this machine (llama-server with the Inkling 2 Mini GGUF, or any
-   other server that answers /v1/chat/completions). Evelyn stands in front of it:
-     1. a sum of two whole numbers is answered by CodeSandbox, with no model call;
-     2. the question is searched in an OffsetShelfStore, which reads only the byte slices it needs (each one CRC32 checked);
-     3. the reasoning effort is "low" when excerpts were found and "medium" when none were;
-     4. the draft comes back, every number in it must be a number of the excerpts or of the question, and a draft that
-        fails is sent back once with the list of numbers that are missing.
-
-   Plain ES5. The server client needs Node's http module; the agent itself takes any object with chat(messages, effort, cb),
-   so a browser can pass its own client.
-
-   Written from a design in an AI Studio chat (see CREDITS.md). Changes made on reading it, each covered by a test in
-   js/test/evelyn_inkling_tests.js: the client reports HTTP errors, text that is not JSON, a reply with no content and a
-   closed port, each once; a sum that divides by zero goes to the model (CodeSandbox answers 0 for it); the number check
-   allows the numbers of the question and ignores list numbers and thousands separators; a repair that is still wrong
-   returns the shelf text, never the made-up number. */
+/* evelyn_inkling_agent.js - Evelyn as the fast path, retrieval, and checker around a local LLM.
+   Upgrades:
+     - InklingClient accepts opts.formatEffort(effort, extra) so EvelynRegistry backends (qwen,
+       nemotron, muse, inkling) format effort/thinking flags cleanly.
+     - EvelynInklingAgent accepts opts.effort to override the default low/medium rule when requested. */
 (function (root) {
   "use strict";
 
   var isNode = (typeof module !== "undefined" && typeof require === "function");
   var E = isNode ? require("./evelyn_core.js") : root.Evelyn;
+  var CodeExec = null;
+  try { CodeExec = isNode ? require("./evelyn_code_exec.js") : root.EvelynCodeExec; } catch (eCe) { CodeExec = null; }
+  var Plato = null;
+  try { Plato = isNode ? require("./evelyn_platos_key.js") : root.EvelynPlatosKey; } catch (ePk) { Plato = null; }
   var http = isNode ? require("http") : null;
 
   /* ======================================================================
-     1. CLIENT FOR AN OPENAI-COMPATIBLE SERVER (llama-server running Inkling)
+     1. CLIENT FOR AN OPENAI-COMPATIBLE SERVER
      ====================================================================== */
-  function InklingClient(opts) {
-    opts = opts || {};
-    this.host = opts.host || "127.0.0.1";
-    this.port = opts.port || 8080;
-    this.baseUrl = opts.baseUrl ? String(opts.baseUrl).replace(/\/+$/, "") : null;   /* "http://127.0.0.1:1234", a browser or LM Studio style address */
-    if (this.baseUrl) {
-      var m = /^http:\/\/([^\/:]+)(?::(\d+))?(\/.*)?$/i.exec(this.baseUrl);
-      if (m) { this.host = m[1]; this.port = m[2] ? Number(m[2]) : 80; this.pathPrefix = m[3] || ""; }
-      else if (/^https:/i.test(this.baseUrl)) this.pathPrefix = null;   /* https is used through fetch only (a browser) */
-    }
-    if (this.pathPrefix === undefined) this.pathPrefix = "";
-    this.model = opts.model || "inkling-2-mini";
-    this.temperature = opts.temperature !== undefined ? opts.temperature : 0.2;
-    this.maxTokens = opts.maxTokens || 350;
-    this.timeoutMs = opts.timeoutMs || 120000;
-    this.extra = opts.extra || {};          /* more fields for the request body, such as chat_template_kwargs */
-    this.lastRequest = null;                /* the last body sent, for tests and for the report */
-    this.lastRaw = null;                    /* the last message object that came back, with any reasoning_content */
-    this.lastUsage = null;                  /* the usage block of the last reply (prompt and completion tokens), when the server sends it */
-  }
-
-  /* The effort of a request. A word ("low", "medium", "high") goes in the reasoning_effort field. A number goes in
-     chat_template_kwargs.reasoning_effort, because a server that renders the chat template (LM Studio's llama.cpp, the
-     Inkling template) ignores a number in the top-level field and uses 0.9 (measured 2026-11-23, see README). */
   function effortFields(effort, extra) {
     var body = {};
     if (typeof effort === "number") {
@@ -63,12 +30,39 @@
     return body;
   }
 
-  /* effort is "low", "medium", "high" or a number from 0 to 0.99 */
+  function InklingClient(opts) {
+    opts = opts || {};
+    this.host = opts.host || "127.0.0.1";
+    this.port = opts.port || 8080;
+    this.baseUrl = opts.baseUrl ? String(opts.baseUrl).replace(/\/+$/, "") : null;
+    if (this.baseUrl) {
+      var m = /^http:\/\/([^\/:]+)(?::(\d+))?(\/.*)?$/i.exec(this.baseUrl);
+      if (m) { this.host = m[1]; this.port = m[2] ? Number(m[2]) : 80; this.pathPrefix = m[3] || ""; }
+      else if (/^https:/i.test(this.baseUrl)) this.pathPrefix = null;
+    }
+    if (this.pathPrefix === undefined) this.pathPrefix = "";
+    this.model = opts.model || "inkling-2-mini";
+    this.temperature = opts.temperature !== undefined ? opts.temperature : 0.2;
+    this.maxTokens = opts.maxTokens || 350;
+    this.timeoutMs = opts.timeoutMs || 120000;
+    this.extra = opts.extra || {};
+    if (opts.loopPasses !== undefined) {
+      var exCopy = {}, ek;
+      for (ek in this.extra) if (Object.prototype.hasOwnProperty.call(this.extra, ek)) exCopy[ek] = this.extra[ek];
+      exCopy.loop_passes = opts.loopPasses | 0;
+      this.extra = exCopy;
+    }
+    this.formatEffort = typeof opts.formatEffort === "function" ? opts.formatEffort : effortFields;
+    this.supportsPlatoKey = !!opts.supportsPlatoKey; /* true ONLY for white-box servers accepting plato_key */
+    this.pendingPlatoKey = null;
+    this.lastRequest = null;
+    this.lastRaw = null;
+    this.lastUsage = null;
+  }
+
   InklingClient.prototype.chat = function (messages, effort, cb) {
     var self = this, finished = false;
     this.lastUsage = null;
-    this.lastFinish = null;
-    this.lastThinkingChars = 0;
     function done(err, text) { if (finished) return; finished = true; cb(err, text); }
     var body = {
       model: this.model,
@@ -76,13 +70,19 @@
       temperature: this.temperature,
       max_tokens: this.maxTokens
     };
-    var k, ef = effortFields(effort, this.extra);
+    var k, ef = this.formatEffort(effort, this.extra);
     for (k in this.extra) if (Object.prototype.hasOwnProperty.call(this.extra, k)) body[k] = this.extra[k];
     for (k in ef) body[k] = ef[k];
+    /* Guard against HTTP 400 on strict OpenAI endpoints: only attach plato_key when supportsPlatoKey === true */
+    if (this.pendingPlatoKey) {
+      if (this.supportsPlatoKey) body.plato_key = this.pendingPlatoKey;
+      this.pendingPlatoKey = null;
+    } else if (!this.supportsPlatoKey && body.plato_key !== undefined) {
+      delete body.plato_key;
+    }
     this.lastRequest = body;
     var payload = JSON.stringify(body);
 
-    /* one place for what a reply means, for the Node request and for fetch */
     function reply(statusCode, text) {
       var json;
       try { json = JSON.parse(text); } catch (e) {
@@ -98,8 +98,6 @@
       if (!msg) { done(new Error("Inkling server sent no choices")); return; }
       self.lastRaw = msg;
       self.lastUsage = json.usage || null;
-      self.lastFinish = json.choices[0].finish_reason || null;
-      self.lastThinkingChars = typeof msg.reasoning_content === "string" ? msg.reasoning_content.length : 0;
       var content = typeof msg.content === "string" ? msg.content : "";
       if (!content.replace(/\s+/g, "")) {
         done(new Error("Inkling sent no answer text (finish: " + (json.choices[0].finish_reason || "?") +
@@ -109,7 +107,6 @@
       done(null, content);
     }
 
-    /* a browser (no Node http module): fetch. From a page opened as a file the server must allow cross-origin requests. */
     if (!http) {
       if (typeof fetch !== "function") { done(new Error("InklingClient needs Node's http module or fetch")); return; }
       var url = (this.baseUrl || ("http://" + this.host + ":" + this.port)) + "/v1/chat/completions";
@@ -119,7 +116,7 @@
         .then(function (res) { return res.text().then(function (t) { if (timer) clearTimeout(timer); reply(res.status, t); }); })
         .catch(function (e) {
           if (timer) clearTimeout(timer);
-          done(new Error("Inkling server not reachable at " + url + " (" + String(e && e.message || e) + "). Is it running, and does it allow requests from a page opened as a file (LM Studio: Enable CORS)?"));
+          done(new Error("Inkling server not reachable at " + url + " (" + String(e && e.message || e) + "). Is it running, and does it allow CORS?"));
         });
       return;
     }
@@ -140,7 +137,6 @@
     req.end();
   };
 
-  /* GET /v1/models: the ids the server lists, for a connection test (no model call, no tokens). cb(err, [ids]) */
   InklingClient.prototype.models = function (cb) {
     var self = this, finished = false;
     function done(err, ids) { if (finished) return; finished = true; cb(err, ids); }
@@ -169,9 +165,8 @@
   };
 
   /* ======================================================================
-     2. THE NUMBER CHECK: every number of the draft is a whole number of the sources
+     2. NUMBER & CITATION CHECKS + FAST ARITHMETIC
      ====================================================================== */
-  /* "1,000" is one number; a list marker such as "2." at the start of a line is not a number of the text */
   function numbersOf(text) {
     var t = String(text || "").replace(/(\d),(?=\d{3}(?!\d))/g, "$1");
     return t.match(/\d+(?:\.\d+)?/g) || [];
@@ -183,10 +178,6 @@
       .replace(/^[ \t]*\d{1,2}[.)][ \t]+/gm, " ");
   }
 
-  /* Numbers a correct answer can contain that are not written in the sources: a sum, a difference, a product or a ratio of two
-     of them, a percent (a / b x 100), and the same numbers times or over 100 and 1000 (a share, a unit). Each entry has
-     v (the value) and exact (true: an answer must give it exactly; false: a ratio, which may be rounded to the digits the
-     answer shows). Built from at most 40 different source numbers. */
   function derivedNumbers(nums) {
     var list = [], i, j, a, b, base = [];
     for (i = 0; i < nums.length && base.length < 40; i++) { a = Number(nums[i]); if (isFinite(a) && base.indexOf(a) < 0) base.push(a); }
@@ -210,14 +201,11 @@
     for (k = 0; k < derived.length; k++) {
       d = derived[k];
       if (Math.abs(d.v - t) < 1e-9) return true;
-      if (!d.exact && Math.abs(Math.round(d.v * scale) / scale - t) < 1e-9) return true;   /* 75 for 74.6 %, 0.33 for 1 / 3 */
+      if (!d.exact && Math.abs(Math.round(d.v * scale) / scale - t) < 1e-9) return true;
     }
     return false;
   }
 
-  /* hits: [{ fullText }] or library records [{ fact, ex }]; extraText: more text whose numbers are allowed (the question).
-     opts.derived (default true): also allow the derived numbers above. It makes the check kinder to correct arithmetic and
-     weaker against an invented number that happens to equal one of them; the tests measure how often. */
   function verifyNumbersAgainstHits(answer, hits, extraText, opts) {
     var allowed = Object.create(null), i, m, src, srcNums = [];
     for (i = 0; i < hits.length; i++) {
@@ -240,12 +228,6 @@
     return bad;
   }
 
-  /* ======================================================================
-     2b. ARITHMETIC THAT NEEDS NO MODEL
-     ====================================================================== */
-  /* "what is (3 + 4) * 5 - 2 / 4": digits, + - * / % and parentheses. Returns { expr, value } or null. A divisor that comes out
-     zero, a date or a phone number written with hyphens, an expression that is too long and any disagreement between this
-     reading and CodeSandbox go to the model instead (CodeSandbox answers 0 for a division by 0). */
   var ARITH_RE = /^(?:what is +|what's +|calculate +|compute +)?([0-9+\-*\/%(). ]+?) *\??$/i;
 
   function arithTokens(s) {
@@ -304,7 +286,6 @@
     if (!m) return null;
     var raw = m[1];
     if (raw.length > 80 || /^\s*\d{1,4}(-\d{1,4}){2,}\s*$/.test(raw)) return null;
-    /* two long groups with one hyphen and no words around them (555-1234) read as a number, not a subtraction, unless the question says to calculate */
     if (/^\s*\d{3,}-\d{3,}\s*$/.test(raw) && !/^(what|calculate|compute)/i.test(String(q).replace(/^\s+/, ""))) return null;
     var toks = arithTokens(raw);
     if (!toks || !toks.length) return null;
@@ -316,9 +297,6 @@
     return { expr: r.text, value: E.fmtNum(viaSandbox) };
   }
 
-  /* [shelf#id] citations of the answer that are not among the hits: an invented source. This is what the grammar of
-     evelyn_gguf_driver.js was meant to guarantee; on Inkling 2 Mini a grammar stops the model thinking, so the answer is
-     written freely and the citations are checked afterwards. */
   function verifyCitationsAgainstHits(answer, hits) {
     var ok = Object.create(null), i, bad = [];
     for (i = 0; i < hits.length; i++) ok[hits[i].shelf + "#" + hits[i].id] = true;
@@ -342,59 +320,127 @@
     this.pm = profileMgr;
     this.inkling = inkling;
     this.topK = opts.topK || 3;
-    /* a constant prefix, so a llama-server or vLLM server hits its prefix cache on every turn */
+    this.effort = opts.effort !== undefined ? opts.effort : null;
+    this.disableFastPath = !!opts.disableFastPath;
+    this.maxToolTurns = opts.maxToolTurns !== undefined ? Math.max(0, opts.maxToolTurns | 0) : 4;
+    this.platoUnlocker = opts.platoUnlocker || null; /* optional BlackBoxDarkMemoryUnlocker */
+    this.codeExec = null;
+    if (opts.codeExec && CodeExec) {
+      if (opts.codeExec instanceof CodeExec.CodeExecRunner) this.codeExec = opts.codeExec;
+      else if (typeof opts.codeExec === "object") this.codeExec = new CodeExec.CodeExecRunner(opts.codeExec);
+      else this.codeExec = new CodeExec.CodeExecRunner();
+    }
     this.systemPrompt = opts.systemPrompt ||
       "You are Inkling, working inside the Evelyn offline agent. " +
       "Use ONLY the provided CRC32-verified shelf excerpts when citing numbers or facts. " +
       "Cite sources as [shelf#id]. Be concise and match the learner's mode (R=Read, A=Audio, D=Do, M=Mix).";
+    if (this.codeExec && opts.injectToolPrompt !== false) {
+      this.systemPrompt += "\n\n" + CodeExec.systemPromptFragment({ runner: this.codeExec });
+    }
   }
+
+  EvelynInklingAgent.prototype._execSequence = function (reqs, stepNum, cb) {
+    var self = this, idx = 0, out = [];
+    function next() {
+      if (idx >= reqs.length) { cb(null, out); return; }
+      var req = reqs[idx++];
+      self.codeExec.run(req, function (err, res) {
+        if (err) {
+          res = {
+            ok: false, language: req.language || "javascript", stdout: "", stderr: String(err.message || err),
+            exitCode: null, timedOut: false, durationMs: 0, error: String(err.message || err)
+          };
+        }
+        out.push({ step: stepNum, request: req, result: res });
+        next();
+      });
+    }
+    next();
+  };
 
   EvelynInklingAgent.prototype.ask = function (question, cb) {
     var self = this;
     var q = E.cleanAscii(question).replace(/\n/g, " ").replace(/^\s+|\s+$/g, "");
 
-    /* 1. zero-token fast path: arithmetic with parentheses, + - * / %, a zero divisor excluded */
-    var ar = tryArithmetic(q);
-    if (ar) {
-      cb(null, { answer: ar.expr + " = " + ar.value, path: "Evelyn Fast-Path (0 LLM tokens)", verified: true, inklingCalled: false });
-      return;
+    if (!this.disableFastPath) {
+      var ar = tryArithmetic(q);
+      if (ar) {
+        cb(null, { answer: ar.expr + " = " + ar.value, path: "Evelyn Fast-Path (0 LLM tokens)", verified: true, inklingCalled: false });
+        return;
+      }
     }
 
-    /* 2. surgical retrieval: only the matching byte slices are read, each with its CRC32 */
     var hits, scored = null, retrieval = { topScore: 0, relGap: 0 };
     try {
       if (this.store && typeof this.store.searchScored === "function") { scored = this.store.searchScored(q, this.topK); hits = scored.hits; retrieval = { topScore: scored.topScore, relGap: scored.relGap }; }
       else hits = this.store ? this.store.searchFull(q, this.topK) : [];
     } catch (e) { cb(e); return; }
-    /* every result below carries how sure the search was (BM25 top score and the gap to the second hit as a share of it) */
     var finish = function (err, r) { if (r) r.retrieval = retrieval; cb(err, r); };
     var contextLines = [], i;
     for (i = 0; i < hits.length; i++) {
       contextLines.push("[" + hits[i].shelf + "#" + hits[i].id + " | " + hits[i].topic + "] " + hits[i].fullText);
     }
 
-    /* 3. effort: low when the facts are in hand, medium when the question is open */
-    var effort = hits.length > 0 ? "low" : "medium";
+    var effort = this.effort !== null ? this.effort : (hits.length > 0 ? "low" : "medium");
     var prof = this.pm.profile;
+    var platoUnlockBlock = "";
+    if (this.platoUnlocker && (hits.length === 0 || retrieval.relGap < 0.25)) {
+      var unlock = this.platoUnlocker.buildUnlockAugmentation(q);
+      if (unlock && unlock.unlocked) {
+        platoUnlockBlock = unlock.promptBlock + "\n\n";
+        if (unlock.plk1Base64 && this.inkling && this.inkling.supportsPlatoKey) {
+          this.inkling.pendingPlatoKey = unlock.plk1Base64;
+        }
+      }
+    }
     var userMsg =
       "Learner mode: " + prof.mode + " | Mastered: " + (prof.masteredTopics.length ? prof.masteredTopics.join(", ") : "none") + "\n" +
       (contextLines.length ? ("Verified Excerpts:\n" + contextLines.join("\n") + "\n\n") : "No local excerpts found.\n\n") +
+      platoUnlockBlock +
       "Question: " + q;
-    var messages = [
+    var baseMessages = [
       { role: "system", content: this.systemPrompt },
       { role: "user", content: userMsg }
     ];
 
-    /* 4. Inkling writes, Evelyn checks, one repair pass at most */
-    this.inkling.chat(messages, effort, function (err, draft) {
-      if (err) { finish(err); return; }
+    function attachExecMeta(obj, executions, toolTurns) {
+      if (self.codeExec) {
+        obj.executions = executions;
+        obj.toolTurns = toolTurns;
+      }
+      return obj;
+    }
+
+    function verifiedExecText(executions) {
+      var parts = [], k, ex;
+      for (k = 0; k < executions.length; k++) {
+        ex = executions[k];
+        if (ex && ex.result && ex.result.ok && ex.result.stdout) parts.push(ex.result.stdout);
+      }
+      return parts.join(" ");
+    }
+
+    function finalizeDraft(messages, draft, executions, toolTurns) {
+      var execUsed = executions.length > 0;
       if (hits.length === 0) {
-        finish(null, { answer: draft, path: "Inkling (" + effort + ", ungrounded)", verified: false, inklingCalled: true, hits: 0 });
+        var lastOk = execUsed && !!(executions[executions.length - 1].result && executions[executions.length - 1].result.ok);
+        var pathStr = execUsed
+          ? ("Evelyn CodeExec + Inkling (" + executions.length + " run" + (executions.length === 1 ? "" : "s") + ")")
+          : ("Inkling (" + effort + ", ungrounded)");
+        finish(null, attachExecMeta({
+          answer: draft, path: pathStr, verified: execUsed ? lastOk : false, inklingCalled: true, hits: 0
+        }, executions, toolTurns));
         return;
       }
-      var bad = verifyNumbersAgainstHits(draft, hits, q), badCites = verifyCitationsAgainstHits(draft, hits);
+      var extraNums = execUsed ? (q + " " + verifiedExecText(executions)) : q;
+      var bad = verifyNumbersAgainstHits(draft, hits, extraNums), badCites = verifyCitationsAgainstHits(draft, hits);
       if (bad.length === 0 && badCites.length === 0) {
-        finish(null, { answer: draft, path: "Evelyn RAG + Inkling (" + effort + ")", verified: true, inklingCalled: true, hits: hits.length });
+        var okPath = execUsed
+          ? ("Evelyn RAG + CodeExec + Inkling (" + effort + ", " + executions.length + " run" + (executions.length === 1 ? "" : "s") + ")")
+          : ("Evelyn RAG + Inkling (" + effort + ")");
+        finish(null, attachExecMeta({
+          answer: draft, path: okPath, verified: true, inklingCalled: true, hits: hits.length
+        }, executions, toolTurns));
         return;
       }
       var repair = messages.concat([
@@ -409,17 +455,53 @@
       ]);
       self.inkling.chat(repair, "low", function (err2, fixed) {
         if (err2) {
-          finish(null, { answer: contextLines.join("\n"), path: "Clamped to Evelyn Source", verified: true, inklingCalled: true, hits: hits.length, badNumbers: bad, badCitations: badCites });
+          finish(null, attachExecMeta({
+            answer: contextLines.join("\n"), path: "Clamped to Evelyn Source", verified: true,
+            inklingCalled: true, hits: hits.length, badNumbers: bad, badCitations: badCites
+          }, executions, toolTurns));
           return;
         }
-        var still = verifyNumbersAgainstHits(fixed, hits, q).concat(verifyCitationsAgainstHits(fixed, hits));
-        finish(null, {
+        var still = verifyNumbersAgainstHits(fixed, hits, extraNums).concat(verifyCitationsAgainstHits(fixed, hits));
+        finish(null, attachExecMeta({
           answer: still.length === 0 ? fixed : contextLines.join("\n"),
           path: still.length === 0 ? "Evelyn RAG + Inkling (self-corrected)" : "Clamped to Evelyn Source",
           verified: true, inklingCalled: true, hits: hits.length, badNumbers: bad, badCitations: badCites, stillBad: still
-        });
+        }, executions, toolTurns));
       });
-    });
+    }
+
+    function runTurn(messages, toolTurn, executions) {
+      var turnEffort = toolTurn === 0 ? effort : "low";
+      self.inkling.chat(messages, turnEffort, function (err, draft) {
+        if (err) { finish(err); return; }
+        if (self.codeExec && CodeExec && toolTurn < self.maxToolTurns) {
+          var reqs = CodeExec.parseCodeExecRequests(draft);
+          if (reqs.length > 0) {
+            self._execSequence(reqs, toolTurn + 1, function (errEx, ran) {
+              if (errEx) { finish(errEx); return; }
+              var blocks = [], j;
+              for (j = 0; j < ran.length; j++) {
+                executions.push(ran[j]);
+                blocks.push(CodeExec.formatExecResult(ran[j].result));
+              }
+              var nextMessages = messages.concat([
+                { role: "assistant", content: draft },
+                {
+                  role: "user",
+                  content: blocks.join("\n\n") +
+                    "\n\nInspect the execution output above. If there was an error or timeout, fix the code and run it again; otherwise provide the concise verified final answer."
+                }
+              ]);
+              runTurn(nextMessages, toolTurn + 1, executions);
+            });
+            return;
+          }
+        }
+        finalizeDraft(messages, draft, executions, toolTurn);
+      });
+    }
+
+    runTurn(baseMessages, 0, []);
   };
 
   var API = {

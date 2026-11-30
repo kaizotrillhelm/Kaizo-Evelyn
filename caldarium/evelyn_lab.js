@@ -254,7 +254,8 @@
   /* ---------- status list for the modules without a screen ---------- */
   var MODULES = [
     ["EvelynPaperBoost", "Paper Boost 1", "evelyn_paper_boost_tests.js"], ["EvelynPaperBoost2", "Paper Boost 2", "evelyn_paper_boost2_tests.js"],
-    ["EvelynPaperBoost3", "Paper Boost 3", "evelyn_paper_boost3_tests.js"], ["EvelynLate2026", "Late-2026 Core", "evelyn_late2026_tests.js"],
+    ["EvelynPaperBoost3", "Paper Boost 3", "evelyn_paper_boost3_tests.js"], ["EvelynPaperBoost4", "Paper Boost 4", "evelyn_paper_boost4_tests.js"],
+    ["EvelynLate2026", "Late-2026 Core", "evelyn_late2026_tests.js"],
     ["EvelynAgentOS", "Agent OS 2027", "evelyn_agent_os_tests.js"], ["EvelynSovereign", "Sovereign Local AI", "evelyn_sovereign_local_tests.js"],
     ["EvelynLangCore", "Language Core", "evelyn_lang_core_tests.js"], ["EvelynHybridRAG", "Hybrid Code RAG", "evelyn_hybrid_rag_tests.js"],
     ["EvelynCodePower", "Code Power", "evelyn_code_power_tests.js"], ["EvelynManualCompiler", "Manual Compiler", "evelyn_manual_compiler_tests.js"],

@@ -171,7 +171,7 @@ with sync_playwright() as p:
     check("Made a game: my_lantern_book" in pg.inner_text("#labOut") or "Made a game:" in pg.inner_text("#labOut"), "A game is made from the archived book")
     pg.click("#labTab-status")
     st = pg.inner_text("#labStatus")
-    check(st.count(" yes ") == 20 and st.count(" NO ") == 0, "all 20 round-2 modules are loaded and listed (%d)" % st.count(" yes "))
+    check(st.count(" yes ") == 21 and st.count(" NO ") == 0, "all 21 round-2 modules are loaded and listed (%d)" % st.count(" yes "))
     check("Companion bridge: OFF" in st, "the status says the bridge is off and is never started from the page")
     check(not errs, "Lab view has no page errors" + ("" if not errs else ": " + " | ".join(e[:200] for e in errs[:3])))
     net = pg.evaluate("performance.getEntriesByType('resource').filter(function(r){return r.name.indexOf(location.origin)!==0}).length")

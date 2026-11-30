@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evelyn Zero-Node Browser Self-Test</title>
+<style>
+  body { font-family: monospace; background: #0e1217; color: #e6edf3; padding: 16px; max-width: 820px; margin: auto; }
+  h2 { color: #58d68d; }
+  .pass { color: #58d68d; } .fail { color: #ff7b72; }
+  pre { background: #090c10; border: 1px solid #303a46; padding: 12px; white-space: pre-wrap; }
+  button { background: #1f6f50; color: #fff; border: 1px solid #58d68d; padding: 8px 14px; font-family: monospace; cursor: pointer; }
+</style>
+</head>
+<body>
+  <h2>Evelyn Zero-Node Browser Test Suite</h2>
+  <button id="runBtn">Run All Tests (No Node / No Server)</button>
+  <pre id="log">Click the button to verify pure-JS training, ROY3 RoPE + KV31, zero-RAM Blob .eshf shelves, IndexedDB vault, CartridgeDeck (&lt;1 ms switch), and video/visual checks...</pre>
+
+<script src="evelyn_core.js"></script>
+<script src="evelyn_stream.js"></script>
+<script src="evelyn_browser_store.js"></script>
+<script src="evelyn_roy3.js"></script>
+<script src="evelyn_train.js"></script>
+<script src="evelyn_lock_ring.js"></script>
+<script src="evelyn_cartridges.js"></script>
+<script src="evelyn_visual_craft.js"></script>
+<script src="evelyn_skills.js"></script>
+<script src="skill_caldera_graphics.js"></script>
+<script>
+(function () {
+  var logEl = document.getElementById("log");
+  var passed = 0, failed = 0;
+  function line(txt) { logEl.textContent += txt + "\n"; }
+  function ok(name, cond, detail) {
+    if (cond) { passed++; line("  PASS: " + name + (detail ? " (" + detail + ")" : "")); }
+    else { failed++; line("  FAIL: " + name + (detail ? " -> " + detail : "")); }
+  }
+
+  document.getElementById("runBtn").onclick = function () {
+    passed = 0; failed = 0;
+    logEl.textContent = "Running browser-only verification (0 Node, 0 Python, 0 network)...\n\n";
+
+    /* 1. Pure-JS non-blocking ROY3 training on browser CPU */
+    var rows = EvelynCartridges.buildDefaultTrainingPairs();
+    var tr = new EvelynTrain.EvelynTrainer({ format: "roy3", D: 24, L: 2, H: 4, HID: 48, NHEADS: 5, seed: 7 });
+    tr.trainAsync(rows, { epochs: 20, batchSize: 4, lr: 0.015 }, function (err, res) {
+      var h = res.history;
+      ok("1. Pure-JS browser trainAsync converges", !err && h[h.length - 1].lmLoss < h[0].lmLoss * 0.65,
+        h[0].lmLoss.toFixed(2) + " -> " + h[h.length - 1].lmLoss.toFixed(2));
+
+      /* 2. Save & reload trained .roy3 via EvelynBrowserStore (IndexedDB / memory) */
+      EvelynBrowserStore.put("test_echo_roy3", res.binary, function () {
+        EvelynBrowserStore.get("test_echo_roy3", function (e2, storedBin) {
+          var m3 = new EvelynRoy3.Roy3Model();
+          var meta = m3.loadFromArrayBuffer(storedBin.buffer);
+          ok("2. IndexedDB vault round-trip + Roy3Model RoPE load", !e2 && meta.useRoPE && meta.assistantOutputs === 5, storedBin.length + " bytes");
+
+          /* 3. Zero-RAM Browser Blob .eshf compile, slice read & CRC32 check */
+          var eshfU8 = EvelynLockRing.buildEshfBuffer(EvelynCartridges.DOMAINS["js-graphics-video"].records);
+          var blob = new Blob([eshfU8], { type: "application/octet-stream" });
+          EvelynLockRing.openEshfBlob(blob, function (e3, opened) {
+            ok("3. Browser Blob .eshf keeps 0 B corpus RAM", !e3 && opened.store.blob.length === 0, opened.store.entries.length + " cards");
+            var ring = new EvelynLockRing.LockRingPipeline(opened.store, { prebuiltBits: opened.prebuiltBits, multicore: false });
+            ring.tick("DataTexture glow sprite without document", { topK: 2 }, function (e4, tres) {
+              ok("4. Blob.slice() + CRC32 verified read succeeds", !e4 && tres.hits.length > 0 && tres.hits[0].fullText.indexOf("DataTexture") >= 0);
+
+              /* 5. Fast CPU CartridgeDeck orthogonal KV31 switching */
+              var deck = new EvelynCartridges.CartridgeDeck({ model: m3 });
+              deck.primeCombo("js-graphics-video", "kids");
+              deck.primeCombo("js-graphics-video", "adults");
+              var t0 = performance.now();
+              for (var k = 0; k < 20; k++) deck.switchTo("js-graphics-video", k % 2 ? "kids" : "adults");
+              var avgMs = (performance.now() - t0) / 20;
+              ok("5. Orthogonal CartridgeDeck KV31 switch < 2 ms", avgMs < 2.0, avgMs.toFixed(3) + " ms/switch");
+
+              /* 6. Video determinism & Caldera anchor precision */
+              var badV = EvelynCartridges.verifyVideoCode("function buildScene(){ return { update: function(){ return Date.now(); } }; }");
+              var goodV = EvelynCartridges.verifyVideoCode("function buildScene(THREE){ return { scene:null, camera:null, update: function(t){ return Math.sin(t); } }; }");
+              ok("6. verifyVideoCode catches Date.now() & passes pure update(t)", !badV.ok && goodV.ok);
+
+              var sreg = new EvelynSkills.SkillRegistry();
+              CalderaGraphicsSkill.registerCalderaGraphicsSkill(sreg);
+              ok("7. Caldera skill 0 false positives on generic three.js", sreg.match("Build a three.js solar system").length === 0);
+
+              line("\n==========================================");
+              line("BROWSER SELF-TEST COMPLETE: " + passed + " passed, " + failed + " failed.");
+              line("==========================================");
+            });
+          });
+        });
+      });
+    });
+  };
+})();
+</script>
+</body>
+</html>

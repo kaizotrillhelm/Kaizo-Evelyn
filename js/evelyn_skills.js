@@ -1,25 +1,23 @@
-/* evelyn_skills.js - Claude-Code-style modular Skills backed by full-text BM25 CRC32 shelves.
+/* evelyn_skills.js - Modular Skills backed by full-text BM25 CRC32 shelves.
    Plain ES5, zero dependencies. Works in Node or in a browser.
 
-   Progressive disclosure:
-     Level 1 (always in memory, 0 prompt tokens): name, triggers, effort hints
-     Level 2 (on activation): compact invariants and the matched verifier commands
-     Level 3 (on demand): the top-K full-text BM25 cards from the skill's CRC32-verified shelf store
-
-   The skill store answers the same calls as EvelynStream.OffsetShelfStore (searchFull, searchScored), so it can be
-   handed straight to EvelynCodeLoop as its store. It also parses simple SKILL.md files (--- key: value frontmatter,
-   ## Section cards). No warranty: see the disclaimer in README.md. */
+   Upgrades:
+     - Anchors vs secondary triggers + minScore: a specialized skill with anchors will NOT
+       misfire on a generic word like "three.js" unless at least one domain anchor matches.
+     - CompositeShelfStore: when prepare() activates multiple skills, the returned store searches
+       ALL active skill stores and merges hits by BM25 score (drop-in for EvelynCodeLoop). */
 (function (root) {
   "use strict";
 
   var isNode = (typeof module !== "undefined" && typeof require === "function");
   var S = isNode ? require("./evelyn_stream.js") : root.EvelynStream;
+  var SP = null;
+  try { SP = isNode ? require("./evelyn_superpowers.js") : root.EvelynSuperpowers; } catch (eSp) { SP = null; }
 
   var STOP = Object.create(null);
   ("a an the is are was were be been of in on to for and or with that this it as at by from into not no what how when where can")
     .split(" ").forEach(function (w) { STOP[w] = 1; });
 
-  /* Splits camelCase and snake_case and keeps the original identifier too */
   function tokenizeCodeText(text) {
     var raw = String(text || "");
     var split = raw.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_\-\/.:]+/g, " ");
@@ -37,7 +35,7 @@
   }
 
   /* ======================================================================
-     1. FULL-TEXT BM25 CRC32 SHELF STORE (indexes the whole text)
+     1. FULL-TEXT BM25 CRC32 SHELF STORE
      ====================================================================== */
   function SkillShelfStore() {
     this.entries = [];
@@ -100,7 +98,6 @@
     return { id: e.id, shelf: e.shelf, topic: e.topic, fullText: chars.join(""), bytesRead: slice.length };
   };
 
-  /* [{ score, hit }] best first (internal list form) */
   SkillShelfStore.prototype.rankList = function (q, topK) {
     var qToks = tokenizeCodeText(q), N = this.entries.length || 1;
     var avgdl = this.avgDocLen || 1, k1 = 1.2, b = 0.75;
@@ -132,14 +129,12 @@
     return out;
   };
 
-  /* the same call as OffsetShelfStore.searchFull: an array of hits, each with .score */
   SkillShelfStore.prototype.searchFull = function (q, topK) {
     var list = this.rankList(q, topK), out = [], i;
     for (i = 0; i < list.length; i++) out.push(list[i].hit);
     return out;
   };
 
-  /* the same shape as OffsetShelfStore.searchScored, which EvelynCodeLoop reads (.hits, .topScore, .relGap) */
   SkillShelfStore.prototype.searchScored = function (q, topK) {
     var hits = this.searchFull(q, topK);
     var top = hits.length ? hits[0].score : 0, second = hits.length > 1 ? hits[1].score : 0;
@@ -147,11 +142,41 @@
   };
 
   /* ======================================================================
-     2. SKILL.md PARSER (frontmatter and ## Section cards)
+     1b. COMPOSITE SHELF STORE (merges hits across multiple active stores)
+     ====================================================================== */
+  function CompositeShelfStore(stores) {
+    this.stores = stores || [];
+  }
+
+  CompositeShelfStore.prototype.searchFull = function (q, topK) {
+    var all = [], seen = Object.create(null), i, j, hits, key, st;
+    for (i = 0; i < this.stores.length; i++) {
+      st = this.stores[i];
+      if (!st || typeof st.searchFull !== "function") continue;
+      hits = st.searchFull(q, topK || 4);
+      for (j = 0; j < hits.length; j++) {
+        key = hits[j].shelf + "#" + hits[j].id + "|" + hits[j].topic;
+        if (seen[key]) continue;
+        seen[key] = true;
+        all.push(hits[j]);
+      }
+    }
+    all.sort(function (a, b) { return (b.score || 0) - (a.score || 0); });
+    return all.slice(0, topK || 4);
+  };
+
+  CompositeShelfStore.prototype.searchScored = function (q, topK) {
+    var hits = this.searchFull(q, topK);
+    var top = hits.length ? (hits[0].score || 0) : 0, second = hits.length > 1 ? (hits[1].score || 0) : 0;
+    return { hits: hits, topScore: top, secondScore: second, gap: top - second, relGap: top > 0 ? (top - second) / top : 0 };
+  };
+
+  /* ======================================================================
+     2. SKILL.md PARSER (frontmatter with optional anchors & minScore)
      ====================================================================== */
   function parseSkillMarkdown(mdText) {
     var text = String(mdText || "").replace(/\r\n/g, "\n");
-    var meta = { name: "unnamed", description: "", triggers: [], invariants: [], effort: 0.30 };
+    var meta = { name: "unnamed", description: "", anchors: [], triggers: [], minScore: 1, invariants: [], effort: 0.30, workflowGate: null };
     var body = text, i, k, v, col;
 
     if (text.indexOf("---\n") === 0) {
@@ -165,8 +190,11 @@
           v = fmLines[i].slice(col + 1).replace(/^\s+|\s+$/g, "");
           if (k === "name") meta.name = v;
           else if (k === "description") meta.description = v;
+          else if (k === "anchors") meta.anchors = v.split(/\s*,\s*/).filter(Boolean);
           else if (k === "triggers") meta.triggers = v.split(/\s*,\s*/).filter(Boolean);
+          else if (k === "minscore") { var ms = parseFloat(v); meta.minScore = isNaN(ms) ? 1 : ms; }
           else if (k === "effort") { var ef = parseFloat(v); meta.effort = isNaN(ef) ? 0.30 : ef; }
+          else if (k === "workflowgate" || k === "workflow_gate") meta.workflowGate = v || null;
         }
         body = text.slice(end + 5);
       }
@@ -189,13 +217,14 @@
       }
     }
     return {
-      name: meta.name, description: meta.description, triggers: meta.triggers,
-      effortWithNotes: meta.effort, invariants: meta.invariants, records: records, verifiers: []
+      name: meta.name, description: meta.description, anchors: meta.anchors, triggers: meta.triggers,
+      minScore: meta.minScore, effortWithNotes: meta.effort, invariants: meta.invariants,
+      workflowGate: meta.workflowGate, records: records, verifiers: []
     };
   }
 
   /* ======================================================================
-     3. SKILL REGISTRY (activates skills, builds compact prompts and verifier lists)
+     3. SKILL REGISTRY
      ====================================================================== */
   function SkillRegistry() {
     this.skills = [];
@@ -208,9 +237,12 @@
     var entry = {
       name: def.name,
       description: def.description || "",
+      anchors: (def.anchors || []).map(function (t) { return String(t).toLowerCase(); }),
       triggers: (def.triggers || []).map(function (t) { return String(t).toLowerCase(); }),
+      minScore: def.minScore !== undefined ? def.minScore : 1,
       invariants: def.invariants || [],
-      verifiers: def.verifiers || [],   /* [{ pattern: RegExp, cmd, note, requiresApproval }] */
+      verifiers: def.verifiers || [],
+      workflowGate: def.workflowGate || null,
       effortWithNotes: def.effortWithNotes !== undefined ? def.effortWithNotes : 0.30,
       effortNoNotes: def.effortNoNotes !== undefined ? def.effortNoNotes : 0.50,
       store: store
@@ -224,22 +256,25 @@
     return this.register(parseSkillMarkdown(mdText));
   };
 
-  /* scores every skill against the task text (and optional file paths) */
+  /* If a skill defines anchors, at least one anchor MUST match before secondary triggers count. */
   SkillRegistry.prototype.match = function (task, filePaths) {
     var hay = (String(task || "") + " " + (filePaths ? filePaths.join(" ") : "")).toLowerCase();
-    var hits = [], i, j, sk, score, matched;
+    var hits = [], i, j, sk, score, matched, anchorHits;
     for (i = 0; i < this.skills.length; i++) {
-      sk = this.skills[i]; score = 0; matched = [];
-      for (j = 0; j < sk.triggers.length; j++) {
-        if (hay.indexOf(sk.triggers[j]) >= 0) { score++; matched.push(sk.triggers[j]); }
+      sk = this.skills[i]; score = 0; matched = []; anchorHits = 0;
+      for (j = 0; j < sk.anchors.length; j++) {
+        if (hay.indexOf(sk.anchors[j]) >= 0) { anchorHits++; score += 3; matched.push(sk.anchors[j]); }
       }
-      if (score > 0) hits.push({ skill: sk, score: score, matched: matched });
+      if (sk.anchors.length > 0 && anchorHits === 0) continue;
+      for (j = 0; j < sk.triggers.length; j++) {
+        if (hay.indexOf(sk.triggers[j]) >= 0) { score += 1; matched.push(sk.triggers[j]); }
+      }
+      if (score >= sk.minScore) hits.push({ skill: sk, score: score, matched: matched });
     }
     hits.sort(function (a, b) { return b.score - a.score; });
     return hits;
   };
 
-  /* a compact, grounded prompt packet and the matched verifier commands for Inkling / EvelynCodeLoop */
   SkillRegistry.prototype.prepare = function (task, opts) {
     opts = opts || {};
     var topK = opts.topK || 4;
@@ -248,16 +283,18 @@
       : this.match(task, opts.filePaths);
 
     if (!matches.length) {
-      return { activeSkills: [], invariants: [], excerpts: [], verifiers: [], systemAddition: "", contextBlock: "", suggestedEffort: 0.45, store: null };
+      return { activeSkills: [], workflowGates: [], invariants: [], excerpts: [], verifiers: [], systemAddition: "", contextBlock: "", suggestedEffort: 0.45, store: null, createGatekeeper: function (gOpts) { return SP ? new SP.WorkflowGatekeeper(gOpts) : null; } };
     }
 
-    var active = [], invOut = [], invSeen = Object.create(null);
-    var scoredAll = [], verOut = [], verSeen = Object.create(null);
+    var active = [], gates = [], invOut = [], invSeen = Object.create(null);
+    var scoredAll = [], verOut = [], verSeen = Object.create(null), activeStores = [];
     var taskLower = String(task || "").toLowerCase(), i, j, sk, res, vr;
 
     for (i = 0; i < Math.min(opts.maxSkills || 2, matches.length); i++) {
       sk = matches[i].skill;
       active.push(sk.name);
+      if (sk.workflowGate && gates.indexOf(sk.workflowGate) < 0) gates.push(sk.workflowGate);
+      activeStores.push(sk.store);
       for (j = 0; j < sk.invariants.length; j++) {
         if (!invSeen[sk.invariants[j]]) { invSeen[sk.invariants[j]] = true; invOut.push(sk.invariants[j]); }
       }
@@ -281,23 +318,53 @@
     }
 
     var primary = matches[0].skill;
+    var outStore = activeStores.length === 1 ? activeStores[0] : new CompositeShelfStore(activeStores);
     return {
       activeSkills: active,
+      workflowGates: gates,
       invariants: invOut,
       excerpts: excerpts,
       verifiers: verOut,
       systemAddition: "Active skill(s): " + active.join(", ") + ".\nHard invariants (do NOT violate):\n- " + invOut.join("\n- "),
       contextBlock: ctxLines.length ? ("Verified skill notes:\n" + ctxLines.join("\n")) : "",
       suggestedEffort: excerpts.length ? primary.effortWithNotes : primary.effortNoNotes,
-      store: primary.store    /* drop-in for EvelynCodeLoop({ store }) */
+      store: outStore,
+      createGatekeeper: function (gOpts) {
+        if (!SP) return null;
+        var merged = { task: task, strictTdd: gates.indexOf("tdd") >= 0 };
+        if (gOpts) {
+          for (var k in gOpts) if (Object.prototype.hasOwnProperty.call(gOpts, k)) merged[k] = gOpts[k];
+        }
+        return new SP.WorkflowGatekeeper(merged);
+      }
     };
   };
+
+  var MAP_SKILL = "Room and corridor map. A walk is legal only when every step stays on a floor cell. Cameras must frame the same path in 16:9 and 9:16. Refuse a route that leaves the floor.";
+  var GARMENT_SKILL = "Clothing needs a named garment reference. If the task asks for a dress, skirt, shirt, jacket or outfit and no reference name is given, refuse and ask for the garment.";
+  function mapWalkable(grid) {
+    var y, x, rows = grid.length, cols = grid[0] ? grid[0].length : 0, floors = 0;
+    for (y = 0; y < rows; y++) for (x = 0; x < cols; x++) if (grid[y][x]) floors++;
+    return { floors: floors, ok: floors > 0, aspect16x9: [1280, 720], aspect9x16: [390, 844] };
+  }
+  function garmentReferenceOk(prompt, referenceName) {
+    var needs = /\b(dress|skirt|shirt|jacket|coat|outfit|garment|clothes)\b/i.test(prompt || "");
+    if (!needs) return { ok: true, needed: false };
+    return { ok: !!(referenceName && String(referenceName).trim()), needed: true };
+  }
 
   var API = {
     tokenizeCodeText: tokenizeCodeText,
     SkillShelfStore: SkillShelfStore,
+    CompositeShelfStore: CompositeShelfStore,
     parseSkillMarkdown: parseSkillMarkdown,
-    SkillRegistry: SkillRegistry
+    SkillRegistry: SkillRegistry,
+    Superpowers: SP,
+    registerSuperpowersSkills: SP ? SP.registerSuperpowersSkills : function () { return []; },
+    MAP_SKILL: MAP_SKILL,
+    GARMENT_SKILL: GARMENT_SKILL,
+    mapWalkable: mapWalkable,
+    garmentReferenceOk: garmentReferenceOk
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   else root.EvelynSkills = API;

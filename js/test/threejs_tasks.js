@@ -27,6 +27,19 @@ var TASKS = {
     text: CONTRACT + "a low-poly island: a horizontal ground (PlaneGeometry, at least 20 by 20, receives shadows) and at least 30 trees drawn as ONE InstancedMesh " +
       "(use setMatrixAt for every instance, spread within 25 units of the origin, the trees cast shadows), a DirectionalLight with shadows on, " +
       "and a camera that looks at the island from above and to the side."
+  },
+  three_lighthouse: {
+    title: "coastal lighthouse diorama",
+    text: CONTRACT + "an outdoor coastal lighthouse diorama: a rocky island base that receives shadows, a tapered lighthouse tower with a rotating lantern beam " +
+      "(SpotLight or an emissive lantern plus a DirectionalLight with castShadow), coastal rocks or pines as ONE InstancedMesh with at least 20 instances " +
+      "placed inside the island bounds, an ocean plane whose motion is a pure function of t (vertex offsets or object motion, no wall clock), " +
+      "FogExp2 for depth, and a camera that frames the lighthouse cleanly (not at the origin)."
+  },
+  three_orrery: {
+    title: "brass glass clockwork orrery",
+    text: CONTRACT + "a mechanical brass and glass clockwork orrery on a tabletop pedestal: a central brass spindle, exactly three geared orbital arms " +
+      "at distinct heights and radii, MeshPhysicalMaterial contrast among glass, brass and ceramic surfaces, a key light plus a fill light with " +
+      "castShadow and receiveShadow in use, and deterministic gear or planet rotation as a pure function of t. Keep the camera framed on the orrery."
   }
 };
 
@@ -61,7 +74,10 @@ var NOTES = [
   { shelf: "three", topic: "Orbit with a group", fullText: "Put a child mesh at x = radius inside a THREE.Group and rotate the group: group.rotation.y = t * speed. The child orbits the group's origin on a circle of that radius. Groups are added with scene.add(group); a child with group.add(mesh)." },
   { shelf: "three", topic: "Materials emissive glow color", fullText: "MeshStandardMaterial takes { color, emissive, emissiveIntensity, roughness, metalness }. A glowing sun: color 0xffcc00, emissive 0xffaa00, emissiveIntensity 1 or more. Colors are hex numbers or new THREE.Color(0xff8800). The scene background is scene.background = new THREE.Color(0x101820)." },
   { shelf: "three", topic: "Point light intensity", fullText: "Since r155 light intensities are physical. A PointLight(color, intensity, distance, decay) has decay 2 by default, so at a distance of 10 or more it needs an intensity in the hundreds or thousands to be visible, for example new THREE.PointLight(0xffffff, 3000, 0, 2). A DirectionalLight(color, intensity) has no falloff; an intensity of 2 to 4 is usual." },
-  { shelf: "three", topic: "Camera placement", fullText: "new THREE.PerspectiveCamera(fov, aspect, near, far), for example (50, 16 / 9, 0.1, 200). Place it with camera.position.set(x, y, z) and aim it with camera.lookAt(0, 0, 0). A camera at the origin sits inside the scene's objects. For a view from above and to the side use a position such as (25, 20, 25)." }
+  { shelf: "three", topic: "Camera placement", fullText: "new THREE.PerspectiveCamera(fov, aspect, near, far), for example (50, 16 / 9, 0.1, 200). Place it with camera.position.set(x, y, z) and aim it with camera.lookAt(0, 0, 0). A camera at the origin sits inside the scene's objects. For a view from above and to the side use a position such as (25, 20, 25)." },
+  { shelf: "three", topic: "Rotating spotlight beam FogExp2 outdoor", fullText: "A rotating lantern beam: parent a SpotLight (or a Group holding the light) to the tower and set group.rotation.y = t * speed inside update(t). SpotLight(color, intensity, distance, angle, penumbra) needs castShadow = true when it is the key. Outdoor depth: scene.fog = new THREE.FogExp2(0x87b8de, 0.02) with a matching scene.background. An ocean PlaneGeometry can bob with mesh.position.y = Math.sin(t) * amp or by writing vertex positions from t." },
+  { shelf: "three", topic: "Tapered tower CylinderGeometry radii", fullText: "A tapered tower is a CylinderGeometry(radiusTop, radiusBottom, height, radialSegments) with radiusTop smaller than radiusBottom. Stack a lantern room (smaller cylinder or box) on top. Mark the ground mesh.receiveShadow = true and the tower mesh.castShadow = true." },
+  { shelf: "three", topic: "Geared orbital arms distinct radii heights", fullText: "An orrery arm is a Group whose child sits at x = radius; rotating the group orbits the child. Use three groups with different radii and different position.y (or child y) so arms do not share a height. Drive each with group.rotation.y = t * speed_i. MeshPhysicalMaterial({ metalness, roughness, transmission }) separates brass (metalness high), glass (transmission) and ceramic (roughness high)." }
 ];
 
 /* run the generated code in a child with Node's permission model on (nothing may be written, opened or started) */

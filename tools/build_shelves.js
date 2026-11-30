@@ -7,7 +7,7 @@
 var fs = require("fs"), path = require("path"), cp = require("child_process");
 var lib = path.resolve(process.argv[2] || "./library"), raw = path.join(lib, "_raw"), outDir = path.join(lib, "shelves");
 fs.mkdirSync(outDir, { recursive: true });
-var MAX = 178, PER_FILE = 4000;
+var MAX = 178, CODE_MAX = 520, PER_FILE = 4000;
 
 var SOURCES = [
   { id: "learnxinyminutes", dir: "learnxinyminutes", ext: /\.md$/, skip: /(README|CONTRIBUTING)\.md$|\/(ru|de|fr|es|pt|zh|ja|ko|it|tr|vi|nl|pl|id|uk|cs|ar|he|hu|th|fa|bn|el|ro|bg|ca|fi|sv|da|no|sk|sl|hr|sr|lt|lv|et)\//i, name: "Learn X in Y Minutes", url: "https://github.com/adambard/learnxinyminutes-docs", licence: "CC BY-SA 3.0", licenceUrl: "https://creativecommons.org/licenses/by-sa/3.0/" },
@@ -47,13 +47,14 @@ function cleanInline(s) {
 function nonAscii(s) { return s.replace(/[‘’]/g, "'").replace(/[“”]/g, "\"").replace(/[–—]/g, "-").replace(/…/g, "...").replace(/[^\x20-\x7e]/g, ""); }
 
 /* one entry = "Heading: text", cut at sentence ends to fit */
-function emit(out, heading, text) {
+function emit(out, heading, text, cap) {
   text = nonAscii(text).trim();
+  var limit = cap || MAX;
   if (text.length < 28) return;
   var alpha = (text.match(/[A-Za-z]/g) || []).length;
   if (alpha / text.length < 0.5) return;
   var h = nonAscii(heading || "").slice(0, 40).trim();
-  var room = MAX - (h ? h.length + 2 : 0);
+  var room = limit - (h ? h.length + 2 : 0);
   var rest = text, first = true;
   while (rest.length > 0) {
     var piece = rest;
@@ -80,7 +81,7 @@ function fromMarkdown(src, out) {
     var l = lines[i];
     if (/^\s*(```|~~~)/.test(l)) {
       if (code === null) { flush(); code = []; }
-      else { var c = code.join(" ").replace(/\s+/g, " ").trim(); if (c.length >= 12 && c.length <= 130) emit(out, heading, "Example: " + c); code = null; }
+      else { var c = code.join(" ").replace(/\s+/g, " ").trim(); if (c.length >= 12) emit(out, heading, "Example: " + c, CODE_MAX); code = null; }
       continue;
     }
     if (code !== null) { code.push(l.trim()); continue; }

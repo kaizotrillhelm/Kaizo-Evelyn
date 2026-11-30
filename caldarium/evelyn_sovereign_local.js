@@ -119,6 +119,37 @@
         }
       }
       return { output: curVec, hops: hops, totalWireBytes: totalWireBytes };
+    },
+
+    /* PhoneBorg ADR-037 prima.cpp pipeline-ring port-offset & epoch barrier rules
+       (ideas from dzaczek/phoneborg, Apache-2.0; simulation/arithmetic only, zero sockets):
+       - dataPort = servePort - rank so every worker's bind port (dataPort + rank) equals servePort
+       - A ring head starts ONLY when all peers report matching epoch and zero self-restarts */
+    computeRingPorts: function (servePort, rank, worldSize) {
+      var tunnel = {};
+      tunnel[servePort - rank] = "master";
+      if (rank < worldSize - 1) tunnel[servePort + 1] = "next";
+      return { dataPort: servePort - rank, bindPort: servePort, signalPort: servePort + 2 - rank, tunnelPorts: tunnel };
+    },
+
+    verifyRingEpoch: function (expectedEpoch, peers) {
+      if (!peers || !peers.length) return { ready: false, bumpEpoch: false, nextEpoch: expectedEpoch, waitingOn: ["no_peers"] };
+      var waiting = [], needBump = false, i, p;
+      for (i = 0; i < peers.length; i++) {
+        p = peers[i] || {};
+        if (p.restarts && p.restarts > 0 && p.epoch === expectedEpoch) {
+          needBump = true;
+          waiting.push(p.id + ":self_restarted");
+        } else if (p.state !== "prima" || p.epoch !== expectedEpoch) {
+          waiting.push(p.id + ":" + (p.state || "offline"));
+        }
+      }
+      return {
+        ready: waiting.length === 0 && !needBump,
+        bumpEpoch: needBump,
+        nextEpoch: needBump ? (expectedEpoch + 1) : expectedEpoch,
+        waitingOn: waiting
+      };
     }
   };
 

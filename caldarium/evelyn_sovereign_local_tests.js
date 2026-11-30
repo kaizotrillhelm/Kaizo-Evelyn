@@ -90,6 +90,28 @@
     done();
   });
 
+  /* 4b. LanLayerPool PhoneBorg ADR-037 port-offset & epoch ring barrier */
+  test("LanLayerPool: Computes single-tunnel ring ports and enforces epoch barrier on self-restart", function (done) {
+    var r1 = Sov.LanLayerPool.computeRingPorts(18090, 1, 3);
+    assertEq(r1.bindPort, 18090, "Rank 1 bindPort must match servePort");
+    assertEq(r1.dataPort, 18089, "Rank 1 dataPort = servePort - rank");
+    assertEq(r1.tunnelPorts[18089], "master", "Rank 1 master tunnel");
+    assertEq(r1.tunnelPorts[18091], "next", "Rank 1 next tunnel");
+
+    var epOk = Sov.LanLayerPool.verifyRingEpoch(42, [
+      { id: "p1", state: "prima", epoch: 42, restarts: 0 },
+      { id: "p2", state: "prima", epoch: 42, restarts: 0 }
+    ]);
+    assert(epOk.ready && !epOk.bumpEpoch, "Matching epoch with 0 restarts should be ready");
+
+    var epRestart = Sov.LanLayerPool.verifyRingEpoch(42, [
+      { id: "p1", state: "prima", epoch: 42, restarts: 1 },
+      { id: "p2", state: "prima", epoch: 42, restarts: 0 }
+    ]);
+    assert(!epRestart.ready && epRestart.bumpEpoch && epRestart.nextEpoch === 43, "Self-restarted peer must bump ring epoch");
+    done();
+  });
+
   /* 5. ES5 Audit */
   if (isNode) {
     test("ES5 Audit: Zero ES6+ syntax in evelyn_sovereign_local.js and tests", function (done) {

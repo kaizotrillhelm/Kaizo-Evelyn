@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Evelyn hole coder</title></head>
+<body>
+<pre id="out">loading</pre>
+<script src="evelyn_core.js"></script>
+<script src="evelyn_stream.js"></script>
+<script src="evelyn_roy3.js"></script>
+<script src="evelyn_train.js"></script>
+<script src="evelyn_mdl.js"></script>
+<script src="evelyn_syntax_reasoner.js"></script>
+<script src="evelyn_typed_holes.js"></script>
+<script src="evelyn_hole_coder.js"></script>
+<script>
+var out = document.getElementById("out");
+function say(s) { out.textContent += "\n" + s; }
+try {
+  var src = "function TtlCache(){ this.entries = new Map(); }\nTtlCache.prototype.set = function (key, value, ttl) { throw new Error(\"TODO\"); };";
+  var holes = EvelynTypedHoles.extractHoles(src);
+  say("holes " + holes.length + " " + (holes[0] && holes[0].name));
+  var tr = new EvelynTrain.EvelynTrainer({ format: "roy3", D: 16, L: 1, H: 2, HID: 32, CTX: 64, VOCAB: 256, NHEADS: 0, trainLoops: 1 });
+  tr.enableLora({ rank: 2, alpha: 4, layers: "all" });
+  var tlora = tr.exportTlora();
+  var m = new EvelynRoy3.Roy3Model();
+  m.load(tr.exportBinary());
+  m.attachLora(tlora);
+  say("lora rank " + m.lora.rank);
+  var ff = EvelynHoleCoder.applyDotMenuConstraint(new Float32Array(256), "obj.del", 256, m, ["delete", "get"]);
+  say("fastForward " + ff.fastForward);
+  say(holes.length === 1 && ff.fastForward === "ete" ? "PASS" : "FAIL");
+} catch (e) { say("FAIL " + e.message); }
+</script>
+</body>
+</html>

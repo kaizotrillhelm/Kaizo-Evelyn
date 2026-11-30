@@ -19,6 +19,9 @@
   var P = null;
   if (isNode) { try { P = require("./evelyn_potato.js"); } catch (e0) { P = null; } }
   else P = root.EvelynPotato || null;
+  var T3 = null;
+  if (isNode) { try { T3 = require("./evelyn_roy3.js"); } catch (e1) { T3 = null; } }
+  else T3 = root.EvelynRoy3 || null;
 
   /* ======================================================================
      1. HARDWARE TIERS AND FEATURE LOCKING
@@ -95,8 +98,27 @@
     thinkEndTag: "<|content_text|>",
     grammarSafeWithThinking: false,   /* a token-0 grammar produced "..." in 7 of 8 live runs */
     supportsSlots: false,             /* enable only when the server answers 200 on /slots */
+    /* Cap thinking so alone/"high" cannot burn the whole 6k budget (was 564s / 0 answer). */
+    maxReasoningChars: 3200,
+    modelSizeB: 2,
     effortScheduleWithNotes: [0.30, 0.15, 0.05],
     effortScheduleNoNotes: [0.55, 0.25, 0.10],
+    /* AtomicChat Inkling 2 Mini Q8_0 DSpark drafter (AtomicChat/Inkling-2-Mini-GGUF,
+       dspark-Inkling-2-Mini-Q8_0.gguf, rev 309509848b3151419aa26d069eb03db57fd29a00).
+       A real drafter now exists for this tokenizer. Qualified Inkling DSpark runs are
+       Apple Silicon Metal today; CUDA must be built and measured separately. */
+    dspark: {
+      repo: "AtomicChat/Inkling-2-Mini-GGUF",
+      file: "dspark-Inkling-2-Mini-Q8_0.gguf",
+      rev: "309509848b3151419aa26d069eb03db57fd29a00",
+      draftDepths: {
+        "IQ2_M": { archive: "7/32", handover: "4/32" },
+        "IQ3_S": "3/32",
+        "Q4_K": "3/32"
+      },
+      qualifiedOn: "Apple Silicon Metal",
+      cudaStatus: "unmeasured on Windows RTX 3090"
+    },
     formatEffort: function (effort, extra) {
       var body = {}, kw;
       if (typeof effort === "number") {
@@ -110,14 +132,52 @@
     }
   });
 
-  /* Qwen (Qwen3 / Qwen2.5-Coder on llama.cpp, vLLM or LM Studio) */
+  /* Inkblot 2 Mini (Ex0bit/Inkblot-2-mini: RSI-aligned looped MoE variant of Inkling-2-Mini via rse_looper).
+     327 BF16/FP32 loop-control tensors surgically aligned via Banach fixed-point SelfWrite;
+     supports 4-pass inference overrides with 0% degenerative repeats (+20.3 pp blind math, +6.2 pp LCBv6). */
+  registerBackend("inkblot", {
+    name: "inkblot",
+    hfRepo: "Ex0bit/Inkblot-2-mini",
+    baseRepo: "thinkingmachines/Inkling-2-Mini",
+    thinkEndTag: "<|content_text|>",
+    grammarSafeWithThinking: false,
+    supportsSlots: false,
+    maxReasoningChars: 3600,
+    modelSizeB: 3.4,
+    loopPassesDefault: 3,
+    loopPassesDeep: 4,
+    effortScheduleWithNotes: [0.25, 0.12, 0.05],
+    effortScheduleNoNotes: [0.45, 0.25, 0.10],
+    formatEffort: function (effort, extra) {
+      var body = {}, kw = copyKw(extra);
+      var numEff = typeof effort === "number" ? effort : (effort === "high" ? 0.9 : (effort === "medium" ? 0.5 : 0.2));
+      var passes = (extra && extra.loop_passes) ? (extra.loop_passes | 0) : (numEff >= 0.4 ? 4 : 3);
+      if (typeof effort === "number") {
+        kw.reasoning_effort = effort;
+      } else {
+        body.reasoning_effort = effort || "low";
+      }
+      kw.loop_passes = passes;
+      body.chat_template_kwargs = kw;
+      if (extra && extra.sendTopLevelNumLoops) body.num_loops = passes;
+      return body;
+    }
+  });
+
+  /* Qwen (Qwen3 / Qwen2.5-Coder / Qwen3.5-0.8B on llama.cpp, vLLM or LM Studio).
+     0.8B models spiral in <think> on Three.js/HTML contracts; keep thinking OFF by
+     default for coding (effort < 0.2) so 100% of tokens go to fenced code. Cap any
+     residual thinking with maxReasoningChars so a spiral cannot burn the whole budget. */
   registerBackend("qwen", {
     name: "qwen",
     thinkEndTag: "</think>",
     grammarSafeWithThinking: false,   /* safe when enable_thinking is false */
     supportsSlots: false,
-    effortScheduleWithNotes: [0.0, 0.0],
-    effortScheduleNoNotes: [0.7, 0.0],
+    maxReasoningChars: 2400,
+    modelSizeB: 0.8,
+    /* Coding schedules: Round 0 tiny/off thinking; repair rounds always enable_thinking=false. */
+    effortScheduleWithNotes: [0.15, 0.0, 0.0],
+    effortScheduleNoNotes: [0.15, 0.0, 0.0],
     formatEffort: function (effort, extra) {
       var thinkOn = typeof effort === "number" ? effort >= 0.2 : (effort === "medium" || effort === "high");
       var kw = copyKw(extra);
@@ -221,14 +281,25 @@
         throw new Error("Bin '" + entry.id + "' CRC32 mismatch: expected " + entry.crc32 + ", got " + actual);
       }
     }
-    if (entry.format && entry.format !== "TNY2") {
-      throw new Error("Format '" + entry.format + "' is not supported by Tiny2Model yet.");
+    /* the format is what the first four bytes say; a manifest that names another format is wrong, and the file is not guessed at */
+    var u8 = new Uint8Array(buf);
+    var magic = buf.byteLength >= 4 ? String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) : "";
+    if (entry.format && magic !== entry.format) {
+      throw new Error("Bin '" + entry.id + "' is declared " + entry.format + " but the file starts with '" + magic + "'.");
     }
-
-    var model = new E.Tiny2Model();
-    model.loadFromArrayBuffer(buf);
-    if (this.policy.usePotatoMath && P) P.install(model, 1);
-    this.loaded[entry.id] = { meta: entry, model: model };
+    var fmt = entry.format || magic || "TNY2", model;
+    if (fmt === "ROY3") {
+      if (!T3 || !T3.Roy3Model) throw new Error("Format 'ROY3' needs evelyn_roy3.js, which is not loaded.");
+      model = new T3.Roy3Model();
+      model.loadFromArrayBuffer(buf);
+    } else if (fmt === "TNY2") {
+      model = new E.Tiny2Model();
+      model.loadFromArrayBuffer(buf);
+      if (this.policy.usePotatoMath && P) P.install(model, 1);
+    } else {
+      throw new Error("Format '" + fmt + "' is not supported (TNY2 and ROY3 are).");
+    }
+    this.loaded[entry.id] = { meta: entry, model: model, format: fmt };
     return this.loaded[entry.id];
   };
 

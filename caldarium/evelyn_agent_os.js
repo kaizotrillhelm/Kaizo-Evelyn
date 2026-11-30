@@ -346,6 +346,51 @@
     return wr.ok ? { ok: true, path: userPath, app: obj } : wr;
   };
 
+  /* =========================================================================
+     9. PLATO LATENT BUS (RBAC-GATED NEURALESE KEY EXCHANGE BETWEEN ACTORS)
+     Prevents cross-clearance memory leakage & norm blowups in multi-agent Neuralese!
+     ========================================================================= */
+  function PlatoLatentBus(rbacFs, maxNorm) {
+    this.fs = rbacFs;
+    this.maxNorm = maxNorm || 64.0;
+    this.packets = Object.create(null); /* normPath -> { vector: Array, hubCrc: number, fromActor: string } */
+  }
+  PlatoLatentBus.prototype.publishKey = function (channelPath, vector, hubCrc, actorRole, initiatorRole) {
+    var p = normPath(channelPath);
+    if (!p) return { ok: false, error: "Invalid latent channel path." };
+    if (!this.fs.canAccess(p, "w", actorRole, initiatorRole)) {
+      return { ok: false, error: "RBAC denied latent write on " + p + " for " + actorRole };
+    }
+    if (!vector || !vector.length) return { ok: false, error: "Empty latent key vector." };
+    var clean = [], sq = 0.0, i, v;
+    for (i = 0; i < vector.length; i++) {
+      v = Number(vector[i]);
+      if (!isFinite(v)) return { ok: false, error: "Rejected NaN/Infinity in latent key." };
+      clean.push(v);
+      sq += v * v;
+    }
+    var nrm = Math.sqrt(sq);
+    if (nrm > this.maxNorm && nrm > 1e-12) {
+      var sc = this.maxNorm / nrm;
+      for (i = 0; i < clean.length; i++) clean[i] *= sc;
+    }
+    this.packets[p] = { vector: clean, hubCrc: (hubCrc || 0) >>> 0, writerRole: actorRole };
+    return { ok: true, path: p, dim: clean.length };
+  };
+  PlatoLatentBus.prototype.consumeKey = function (channelPath, expectedHubCrc, actorRole, initiatorRole) {
+    var p = normPath(channelPath);
+    if (!p) return { ok: false, error: "Invalid latent channel path." };
+    if (!this.fs.canAccess(p, "r", actorRole, initiatorRole)) {
+      return { ok: false, error: "RBAC denied latent read on " + p + " for " + actorRole };
+    }
+    var pkt = this.packets[p];
+    if (!pkt) return { ok: false, error: "Latent key not found: " + p };
+    if (expectedHubCrc !== undefined && expectedHubCrc !== null && pkt.hubCrc !== (expectedHubCrc >>> 0)) {
+      return { ok: false, error: "Latent Hub CRC mismatch." };
+    }
+    return { ok: true, path: p, vector: pkt.vector.slice(0), hubCrc: pkt.hubCrc };
+  };
+
   root.EvelynAgentOS = {
     CONTAINER_MODES: CONTAINER_MODES,
     RBACFileSystem: RBACFileSystem,
@@ -355,6 +400,7 @@
     ApprovalInbox: ApprovalInbox,
     EventListenerBus: EventListenerBus,
     DurableWorkflowEngine: DurableWorkflowEngine,
-    AppRegistry: AppRegistry
+    AppRegistry: AppRegistry,
+    PlatoLatentBus: PlatoLatentBus
   };
 })(typeof window !== "undefined" ? window : global);

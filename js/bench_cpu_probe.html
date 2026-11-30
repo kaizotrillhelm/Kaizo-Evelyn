@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evelyn CPU &amp; Synchronicity Probe (Zero Node)</title>
+<style>
+  body { font-family: monospace; background: #0e1217; color: #e6edf3; padding: 16px; max-width: 860px; margin: auto; }
+  h2 { color: #58d68d; margin-top: 0; }
+  button { background: #1f6f50; color: #fff; border: 1px solid #58d68d; padding: 8px 14px; font-family: monospace; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  pre { background: #090c10; border: 1px solid #303a46; padding: 14px; white-space: pre-wrap; line-height: 1.45; }
+</style>
+</head>
+<body>
+  <h2>Evelyn CPU Dead-Time &amp; Synchronicity Lab (Zero Node / file://)</h2>
+  <button id="runBtn">Measure This Machine</button>
+  <pre id="out">Click "Measure This Machine" to probe your real L1/L2/L3/DRAM cache cliffs, 4-way single-core MLP, branch misprediction penalty, superscalar Int+Float port overlap, bitmask ctz32 zero-skipping, Int8 vs Float32, and thermal drift.</pre>
+
+<script src="evelyn_cpu_probe.js"></script>
+<script>
+(function () {
+  var out = document.getElementById("out"), btn = document.getElementById("runBtn");
+  function say(s) { out.textContent += s + "\n"; }
+  function bar(val, maxVal) {
+    var n = Math.max(1, Math.min(36, Math.round((val / Math.max(0.01, maxVal)) * 36))), s = "", i;
+    for (i = 0; i < n; i++) s += "#";
+    return s;
+  }
+
+  btn.onclick = function () {
+    btn.disabled = true;
+    out.textContent = "Probing hardware (yielding between tests so the tab stays live)...\n\n";
+    var rep = {};
+    var steps = [
+      function () {
+        rep.cache = EvelynCpuProbe.probeCacheCliffs({ hops: 1000000 });
+        say("=== 1. CACHE-HIERARCHY CLIFFS (dependent 64B-strided pointer chase) ===");
+        var maxNs = 1, i;
+        for (i = 0; i < rep.cache.levels.length; i++) if (rep.cache.levels[i].nsPerHop > maxNs) maxNs = rep.cache.levels[i].nsPerHop;
+        for (i = 0; i < rep.cache.levels.length; i++) {
+          var l = rep.cache.levels[i];
+          var pad = ("      " + l.kb + " KB").slice(-9);
+          var nsPad = ("      " + l.nsPerHop.toFixed(2) + " ns/hop").slice(-13);
+          say("  " + pad + " | " + nsPad + " | " + bar(l.nsPerHop, maxNs));
+        }
+        say("");
+      },
+      function () {
+        rep.mlp = EvelynCpuProbe.probeMemoryParallelism({ kb: 16384, hops: 1000000 });
+        say("=== 2. SINGLE-CORE MEMORY-LEVEL PARALLELISM (16 MB DRAM chase) ===");
+        say("  1-way serial chase      : " + rep.mlp.ns1Way + " ns/hop");
+        say("  4-way interleaved chase : " + rep.mlp.ns4Way + " ns/hop  (" + rep.mlp.mlpSpeedup + "x speedup on ONE core!)\n");
+      },
+      function () {
+        rep.branch = EvelynCpuProbe.probeBranchPenalty({ reps: 600 });
+        say("=== 3. BRANCH MISPREDICTION SHADOW vs BRANCHLESS BITMASK ===");
+        say("  Sorted (predicted)   : " + rep.branch.msSorted + " ms");
+        say("  Unsorted (mispredict): " + rep.branch.msUnsorted + " ms  (~" + rep.branch.mispredictPenaltyNs + " ns/mispredict)");
+        say("  Branchless bitmask   : " + rep.branch.msBranchless + " ms  (" + rep.branch.branchlessGain + "x faster, exact=" + rep.branch.exactMatch + ")\n");
+      },
+      function () {
+        rep.ports = EvelynCpuProbe.probePortOverlap({ iters: 20000000 });
+        say("=== 4. SUPERSCALAR PORT COMPLEMENTARITY (INT BITWISE + FLOAT32) ===");
+        say("  Int bitwise alone : " + rep.ports.msInt + " ms");
+        say("  Float32 alone     : " + rep.ports.msFp + " ms");
+        say("  Interleaved loop  : " + rep.ports.msInterleaved + " ms  (overlap ratio: " + rep.ports.overlapRatio + "x; >1.0 = parallel ports)\n");
+      },
+      function () {
+        rep.sparsity = EvelynCpuProbe.probeSparsityAndMath({ reps: 700 });
+        say("=== 5. DUAL-MEANING ZERO SKIPPING (ctz32 BITMASK) & POTATO INT8 ===");
+        say("  Dense Float32 (96x256)    : " + rep.sparsity.msDenseF32 + " ms");
+        say("  Dense Int8 (EvelynPotato) : " + rep.sparsity.msDenseInt8 + " ms  (Int8 vs F32: " + rep.sparsity.int8VsF32Ratio + "x)");
+        say("  Bitmask ctz32 (80% zeros) : " + rep.sparsity.msBitmaskCtz + " ms  (" + rep.sparsity.bitmaskSpeedup + "x speedup from 0-skipping!)\n");
+      },
+      function () {
+        rep.thermal = EvelynCpuProbe.probeThermalDrift({ buckets: 6, work: 6000000 });
+        say("=== 6. SUSTAINED LOAD / BOOST DRIFT (Mops/sec over 6 windows) ===");
+        say("  Windows: [" + rep.thermal.mopsPerSecBuckets.join(", ") + "] | end/start ratio: " + rep.thermal.driftRatio + "\n");
+      },
+      function () {
+        rep.recommendation = EvelynCpuProbe.recommendEvelynProfile(rep);
+        say("=== 7. AUTO-RECOMMENDED EVELYN PROFILE FOR THIS MACHINE ===");
+        say(JSON.stringify(rep.recommendation, null, 2));
+        btn.disabled = false;
+      }
+    ];
+
+    var idx = 0;
+    function next() {
+      if (idx >= steps.length) return;
+      steps[idx++]();
+      setTimeout(next, 30);
+    }
+    setTimeout(next, 20);
+  };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,84 @@
+{
+  "stage": "STAGE_2_SWEET_SPOT_60MB_DENSE_QUARTET",
+  "format": "ROY3",
+  "roster": [
+    {
+      "id": "kaizo",
+      "displayName": "Kaizo",
+      "targetFile": "kaizo_60m.roy3",
+      "statusAt20MBGate": "PASSED_20MB_GATE_READY_FOR_60MB",
+      "pillars": {
+        "three_pbr": 0.25,
+        "hit_songwriting": 0.20,
+        "cinema_dual": 0.15,
+        "universe_audio": 0.15,
+        "proc_art_web": 0.15,
+        "mcp_tools": 0.10
+      }
+    },
+    {
+      "id": "candor",
+      "displayName": "CandOR",
+      "targetFile": "candor_60m.roy3",
+      "statusAt20MBGate": "PASSED_ALL_GATES_READY_FOR_60MB",
+      "ideologyQuotas": {
+        "conservative": 0.40,
+        "centrist": 0.40,
+        "liberal": 0.15,
+        "leftist": 0.05
+      }
+    },
+    {
+      "id": "evelyn",
+      "displayName": "Evelyn",
+      "targetFile": "evelyn_60m.roy3",
+      "statusAt20MBGate": "PASSED_ALL_GATES_READY_FOR_60MB",
+      "pillars": {
+        "frugal_code_fab": 0.28,
+        "field_medicine": 0.20,
+        "water_ag_energy": 0.16,
+        "junk_sensors_nav": 0.14,
+        "poverty_shields": 0.10,
+        "socratic_access": 0.07,
+        "mesh_ark_charter": 0.05
+      }
+    },
+    {
+      "id": "phillips_pp",
+      "displayName": "Phillips++",
+      "targetFile": "phillips_pp_60m.roy3",
+      "statusAt20MBGate": "PASSED_20MB_GATE_READY_FOR_60MB",
+      "pillars": {
+        "machine_hex_asm": 0.26,
+        "c_and_cpp": 0.22,
+        "rust_systems": 0.20,
+        "js_wasm_three": 0.32
+      }
+    }
+  ],
+  "architectureSpec60MB": {
+    "VOCAB": 1024,
+    "CTX": 2048,
+    "D": 768,
+    "L": 12,
+    "H": 12,
+    "HID": 2048,
+    "kvHeads": 4,
+    "trainLoops": 2,
+    "banachAlign": true,
+    "banachGamma": 0.75,
+    "relu2": true,
+    "NHEADS": 5,
+    "uniqueParameters": 57452549,
+    "effectiveParametersWith2Loops": 114074629,
+    "int8Roy3BytesApprox": 57890000,
+    "int8Roy3MBApprox": 57.89,
+    "targetCorpusRowsPerModel": 40000,
+    "recommendedEpochs": 6,
+    "optimizer": "muon",
+    "lr": 0.002,
+    "muonLr": 0.014,
+    "decayFrac": 0.50,
+    "ema": 0.994
+  }
+}

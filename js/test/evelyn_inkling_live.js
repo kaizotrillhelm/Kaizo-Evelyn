@@ -163,6 +163,21 @@
     });
   });
 
+  step("driver: GET /metrics gauges (Atomic Engine / llama-server)", function (done) {
+    var cp = new G.EvelynInklingDriver({ port: PORT });
+    cp.readEngineMetrics(function (err, m) {
+      if (err) {
+        note("/metrics not available: " + err.message + " (stock llama.cpp without --metrics is fine)");
+        done();
+        return;
+      }
+      note("budget_applied=" + m.budget_applied_bytes + " used=" + m.budget_used_bytes +
+        " high_water=" + m.budget_high_water_bytes + " expert_reads=" + m.expert_logical_read_bytes +
+        " misses=" + m.expert_cache_misses + " policy=" + m.policy_mode + " pressure=" + m.pressure_level);
+      done();
+    });
+  });
+
   function run() {
     if (idx >= steps.length) {
       var f = results.filter(function (r) { return !r; }).length;

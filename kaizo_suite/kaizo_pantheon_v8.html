@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' http://127.0.0.1:*; form-action 'none';" />
+<title>Kaizo Evelyn — 12-Core Pantheon &amp; Main-Street Sovereign Studio v8</title>
+<style>
+  :root { --bg:#070b12; --card:#101827; --bd:#23344f; --fg:#eef4ff; --mut:#91a8cd; --acc:#4ef2c2; --warn:#ffb84d; --red:#ff5a70; }
+  * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--fg); padding:13px; }
+  h1,h2,h3 { margin:0 0 8px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; border-bottom:1px solid var(--bd); padding-bottom:8px; }
+  .tab { background:var(--card); color:var(--mut); border:1px solid var(--bd); border-radius:8px; padding:7px 12px; cursor:pointer; font-weight:600; font-size:13px; }
+  .tab.active { background:var(--acc); color:#041510; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:14px; }
+  input,select,textarea,button { background:#0a0f1a; color:var(--fg); border:1px solid var(--bd); border-radius:8px; padding:7px 10px; font-size:13px; }
+  button { cursor:pointer; font-weight:600; }
+  button.primary { background:var(--acc); color:#041510; border-color:var(--acc); }
+  button.warn { background:var(--warn); color:#1f1300; border-color:var(--warn); }
+  button.big-calm { font-size:18px; padding:16px 22px; border-radius:12px; flex:1; }
+  .pill { font-size:11px; padding:3px 9px; border-radius:999px; background:#16243a; color:var(--acc); border:1px solid var(--bd); }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:11.5px; color:#b8d4ff; white-space:pre-wrap; word-break:break-word; }
+</style>
+</head>
+<body>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1 style="font-size:19px">🏛️ 12-Core Sovereign Pantheon &amp; Main-Street Offline Studio v8</h1>
+      <div class="mono">Kaizo • Phillips++ • CandOR • Evelyn • Walker • Romeo • Julius • Mini-Qui • 303 • Aegis • Sally • TaTerToT</div>
+    </div>
+    <div class="row">
+      <span class="pill" id="profPill">Profile: Maya (Age 7 Socratic)</span>
+      <input id="pinSwitch" placeholder="PIN (1984=Parent)" style="width:125px" />
+      <button id="btnSwitchProf">Switch Vault</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="pBiz">1. Main-Street 6-Business &amp; Sync</button>
+    <button class="tab" data-tab="pSwarm">2. 12-Core Pantheon &amp; Modular Swarm</button>
+    <button class="tab" data-tab="pSally">3. Sally Song/Lit &amp; Romeo Manual Lab</button>
+    <button class="tab" data-tab="pCalm">4. TaTerToT Calm 1-Step Mode</button>
+  </div>
+
+  <!-- TAB 1: TIRE, PIZZA, AUTO GLASS VAN, BODEGA/LIQUOR, LAUNDROMAT, RESTAURANT + COMMON SYNC -->
+  <section id="pBiz" class="panel active">
+    <div class="card">
+      <h3>Individual Main-Street Shop Calculators &amp; Safety Locks</h3>
+      <div class="row">
+        <select id="bizSel" style="flex:1">
+          <option value="tire">1. Tire Shop (DOT Age Lock + Speedo/ABS Fitment)</option>
+          <option value="pizza">2. Pizza Parlor (Pan Dough Grams + Cheese Leak $)</option>
+          <option value="glass">3. Auto Glass Van (Resin cP + SDAT + ADAS Gate)</option>
+          <option value="bodega">4. Liquor / Bodega (Age-21 Cutoff + Lotto Audit)</option>
+          <option value="laundry">5. Laundromat (Valve/Lint-Flue Fire Alert + WDF)</option>
+          <option value="resto">6. Local Restaurant (Menu Matrix + HACCP Cooling)</option>
+        </select>
+        <button id="btnRunBiz" class="primary">Run Shop Audit</button>
+      </div>
+      <pre id="bizOut" class="mono" style="max-height:230px;overflow:auto"></pre>
+    </div>
+
+    <div class="card">
+      <h3>All 6 Shops In Common: Strip-Mall Neighborhood Sync</h3>
+      <div class="row">
+        <button id="btnSyncMall" class="warn">🔄 Sync Wait-Vouchers, Quarter/Bill Swaps &amp; Bulk Rolls</button>
+      </div>
+      <pre id="mallOut" class="mono" style="max-height:230px;overflow:auto"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 2: 12-CORE PANTHEON ROSTER & MODULAR 95MB SWARM COMPOSER -->
+  <section id="pSwarm" class="panel">
+    <div class="card">
+      <h3>Modular 95MB Micro-Expert Swarm (Beats 980MB Monolith!)</h3>
+      <div class="row">
+        <input id="swarmQuery" value="Write fast simd kernel for binary protocol and song chorus" style="flex:1" />
+        <input id="swarmRam" type="number" value="250" style="width:72px" title="RAM Budget MB" />
+        <button id="btnSwarm" class="primary">Compose Swarm</button>
+      </div>
+      <pre id="swarmOut" class="mono" style="max-height:230px;overflow:auto"></pre>
+    </div>
+
+    <div class="card">
+      <h3>Official 12-Core Sovereign Pantheon Roster</h3>
+      <pre id="rosterOut" class="mono" style="max-height:260px;overflow:auto"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 3: SALLY SONGCRAFT/PROSE + ROMEO OFFLINE MANUAL-TO-CARTRIDGE COMPILER -->
+  <section id="pSally" class="panel">
+    <div class="card">
+      <h3>Sally (#11): Syllable Meter, Rhyme Key &amp; Anti-Slop Radar</h3>
+      <textarea id="lyricIn" rows="4" style="width:100%">Golden streetlights on the wet asphalt
+Cold rain washing off the winter salt
+Midnight engine humming low and clear
+No more static on the dial out here</textarea>
+      <div class="row">
+        <button id="btnSally" class="primary">🎵 Analyze Prosody &amp; Slop</button>
+      </div>
+      <pre id="sallyOut" class="mono" style="max-height:175px;overflow:auto"></pre>
+    </div>
+
+    <div class="card">
+      <h3>Romeo (#6): Offline Manual-to-TLRA Cartridge Compiler</h3>
+      <textarea id="manIn" rows="4" style="width:100%">pub fn initCanBus(baud: u32, filterMask: u16) bool {
+  var ctrl = 1;
+  if (ctrl) return true;
+}</textarea>
+      <div class="row">
+        <button id="btnRomeo" class="warn">📘 Compile Manual → .tlra2 + Engram + EBNF</button>
+      </div>
+      <pre id="romeoOut" class="mono" style="max-height:175px;overflow:auto"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 4: TATERTOT (#12) CALM COMPANION "RULE OF 2" ACCESSIBILITY MODE -->
+  <section id="pCalm" class="panel">
+    <div class="card" style="grid-column:span 2">
+      <h2 id="calmBanner" style="color:var(--acc)">Calm Step-by-Step Companion (TaTerToT #12)</h2>
+      <div class="row">
+        <input id="calmIn" value="First disconnect the power cord; subsequently verify zero volts; then clean the filter." style="flex:1" />
+        <button id="btnCalmSimp" class="primary">Simplify to 1 Step</button>
+        <button id="btnCalmScam" class="warn">Test Scam Shield</button>
+      </div>
+      <div id="calmStepBox" style="font-size:22px;padding:18px;margin:10px 0;background:#09131d;border:2px solid var(--acc);border-radius:12px"></div>
+      <div class="row">
+        <button id="btnCalmChoiceA" class="primary big-calm">✅ Done — Show Next Step</button>
+        <button id="btnCalmChoiceB" class="warn big-calm">🔁 Repeat Gently</button>
+      </div>
+    </div>
+  </section>
+
+<script src="./pantheon12_mainstreet_swarm.js"></script>
+<script>
+(function () {
+  var P = window.KaizoPantheon12, Biz = P.MainStreetBusinesses;
+  var vault = new P.SharedFamilyProfileVault(), calmSteps = [], calmIdx = 0;
+  function $(id) { return document.getElementById(id); }
+
+  document.querySelectorAll('.tab').forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
+      document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('active'); });
+      b.classList.add('active'); $(b.dataset.tab).classList.add('active');
+    };
+  });
+
+  $('btnSwitchProf').onclick = function () {
+    var target = vault.activeId === 'kid_7yo' ? 'parent_a' : 'kid_7yo';
+    var res = vault.switchProfile(target, $('pinSwitch').value);
+    $('profPill').textContent = res.switched ? ('Profile: ' + res.activeProfile) : 'Wrong PIN!';
+  };
+
+  $('btnRunBiz').onclick = function () {
+    var k = $('bizSel').value, out = {};
+    if (k === 'tire') out = Biz.tireShop([225,65,17], [235,65,17], '1415', 2026);
+    else if (k === 'pizza') out = Biz.pizzaParlor(16, 'ny_round', 48, 250, 1.5, 3.80);
+    else if (k === 'glass') out = Biz.autoGlassVan('star', 55, 45, true, 30);
+    else if (k === 'bodega') out = Biz.liquorBodega('2026-11-29', 10, 60, 5, 80, 170);
+    else if (k === 'laundry') out = Biz.laundromat(80, 1250, 75, 28.5, 140, 1.85);
+    else out = Biz.localRestaurant('Brick-Oven Lasagna', 18, 55, 4.20, 17.50, 8.50, 29, 28, 1.6);
+    $('bizOut').textContent = JSON.stringify(out, null, 2);
+  };
+
+  $('btnSyncMall').onclick = function () {
+    $('mallOut').textContent = JSON.stringify(Biz.syncMainStreetStripMall(
+      { fromShop: 'tire_shop', waitMin: 45 },
+      [
+        { shop: 'laundromat', quartersSurplusUsd: 300, quartersShortageUsd: 0 },
+        { shop: 'bodega', quartersSurplusUsd: 0, quartersShortageUsd: 225 }
+      ],
+      6
+    ), null, 2);
+  };
+
+  $('btnSwarm').onclick = function () {
+    $('swarmOut').textContent = JSON.stringify(P.ModularMicroSwarm.routeAndCompose($('swarmQuery').value, +$('swarmRam').value || 250), null, 2);
+  };
+  $('rosterOut').textContent = JSON.stringify(P.PANTHEON_CORES, null, 2);
+
+  $('btnSally').onclick = function () {
+    $('sallyOut').textContent = JSON.stringify(P.SallySongAndLitEngine.analyzeLyricsAndSlop($('lyricIn').value), null, 2);
+  };
+  $('btnRomeo').onclick = function () {
+    $('romeoOut').textContent = JSON.stringify(P.RomeoManualCompiler.compileManualText('can_mcu', $('manIn').value), null, 2);
+  };
+
+  function renderCalm(txt) {
+    var c = P.TaTerToTCompanion.toCalmOneStepCard(txt);
+    calmSteps = c.allSimplifiedSteps || [c.stepText];
+    calmIdx = 0;
+    $('calmBanner').textContent = c.groundingBanner;
+    $('calmStepBox').textContent = c.stepText;
+    $('calmStepBox').style.borderColor = c.scamBlocked ? '#ff5a70' : '#4ef2c2';
+  }
+  $('btnCalmSimp').onclick = function () { renderCalm($('calmIn').value); };
+  $('btnCalmScam').onclick = function () { renderCalm('Urgent! Buy a gift card and share your PIN code right now!'); };
+  $('btnCalmChoiceA').onclick = function () {
+    if (calmIdx + 1 < calmSteps.length) {
+      calmIdx++;
+      $('calmBanner').textContent = 'Calm Step-by-Step Guide (Step ' + (calmIdx + 1) + ' of ' + calmSteps.length + ')';
+      $('calmStepBox').textContent = calmSteps[calmIdx];
+    } else {
+      $('calmBanner').textContent = 'All Steps Finished! Great Job!';
+    }
+  };
+  $('btnCalmChoiceB').onclick = function () {
+    $('calmStepBox').textContent = calmSteps[calmIdx] || $('calmStepBox').textContent;
+  };
+
+  $('btnRunBiz').click(); $('btnSyncMall').click(); $('btnSwarm').click();
+  $('btnSally').click(); $('btnRomeo').click(); $('btnCalmSimp').click();
+})();
+</script>
+</body>
+</html>

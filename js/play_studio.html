@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evelyn's Play Studio</title>
+<!--
+  Evelyn's Play Studio: the zero-jargon front door.
+  Open by double-clicking this file (file:// works, no server, no internet).
+  Play Mode = big buttons for a child (Adventure, Turtle Blocks, Echo pet, Ask Evelyn, Story Packs).
+  Workshop Mode = links and small labs for the grown-up who tinkers.
+  Plain ES5 only. Scripts below are siblings of this file (relative paths).
+-->
+<style>
+:root { --fs: 1; --bg: #fff8e7; --ink: #1d2433; --card: #ffffff; --line: #1d2433; --accent: #ff6b6b; --accent2: #4d96ff; --good: #2fb872; --warn: #ffb703; }
+body.hc { --bg: #000000; --ink: #ffffff; --card: #101010; --line: #ffffff; --accent: #ffea00; --accent2: #00e5ff; --good: #00ff7f; --warn: #ffb300; }
+* { box-sizing: border-box; }
+html { font-size: calc(18px * var(--fs)); }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Trebuchet MS", "Segoe UI", Verdana, Arial, sans-serif; line-height: 1.4; }
+h1, h2, h3 { margin: 0.3em 0; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { min-height: 2.8rem; min-width: 2.8rem; border: 3px solid var(--line); border-radius: 0.9rem; background: var(--card); padding: 0.3rem 0.9rem; cursor: pointer; }
+button:hover { filter: brightness(0.96); }
+button:focus, input:focus, select:focus, textarea:focus, .drop:focus { outline: 4px solid var(--accent2); outline-offset: 2px; }
+button.big { min-height: 4rem; font-size: 1.2rem; font-weight: bold; }
+button.go { background: var(--good); color: #002; }
+button.warn { background: var(--warn); color: #210; }
+button.pink { background: var(--accent); color: #200; }
+input[type=text], input[type=number], select, textarea { border: 3px solid var(--line); border-radius: 0.7rem; padding: 0.35rem 0.6rem; background: var(--card); width: 100%; }
+textarea { min-height: 7rem; }
+#bar { position: sticky; top: 0; z-index: 10; background: var(--bg); border-bottom: 4px solid var(--line); padding: 0.4rem 0.6rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+#bar .grow { flex: 1 1 auto; }
+#bar h1 { font-size: 1.3rem; margin: 0; }
+.kid { font-size: 1.8rem; min-width: 3.4rem; }
+.kid[aria-pressed=true] { background: var(--warn); box-shadow: 0 0 0 4px var(--accent2); }
+.seg button[aria-pressed=true] { background: var(--accent2); color: #001; }
+main { max-width: 62rem; margin: 0 auto; padding: 0.8rem; }
+.screen { display: none; }
+.screen.on { display: block; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.8rem; }
+.tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem; min-height: 8rem; font-size: 1.15rem; font-weight: bold; }
+.tile .ico { font-size: 2.6rem; }
+.t1 { background: #ffd166; color: #210; } .t2 { background: #7bdff2; color: #012; } .t3 { background: #b2f7ef; color: #012; }
+.t4 { background: #ffadad; color: #210; } .t5 { background: #cdb4ff; color: #102; } .t6 { background: #ffe08a; color: #210; }
+.card { background: var(--card); border: 3px solid var(--line); border-radius: 1rem; padding: 0.8rem; margin: 0.6rem 0; }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.say { cursor: pointer; }
+body.reading .say { text-decoration: underline dotted; }
+.out { white-space: pre-wrap; font-size: 1.05rem; background: var(--card); border: 3px dashed var(--line); border-radius: 0.8rem; padding: 0.7rem; min-height: 4rem; }
+.chip { display: inline-block; border: 2px solid var(--line); border-radius: 1rem; padding: 0.1rem 0.7rem; margin: 0.15rem; background: var(--warn); color: #210; }
+.exits button { font-size: 1.2rem; font-weight: bold; background: var(--accent2); color: #001; }
+.drop { border: 4px dashed var(--line); border-radius: 1rem; padding: 1.2rem; text-align: center; background: var(--card); }
+.drop.over { background: var(--warn); color: #210; }
+.small { font-size: 0.85rem; opacity: 0.85; }
+.muted { opacity: 0.7; }
+.pulse { animation: pulse 0.6s ease 1; }
+@keyframes pulse { 0% { transform: scale(1); } 40% { transform: scale(1.04); box-shadow: 0 0 0 8px var(--good); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+/* Turtle blocks */
+.tgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 0.8rem; }
+canvas.pix { image-rendering: pixelated; image-rendering: crisp-edges; max-width: 100%; border: 3px solid var(--line); border-radius: 0.8rem; background: #fff; }
+canvas.draw { max-width: 100%; border: 3px solid var(--line); border-radius: 0.8rem; background: #fff; touch-action: none; }
+.stack { min-height: 3rem; padding: 0.4rem; border: 3px dashed var(--line); border-radius: 0.8rem; background: var(--card); }
+.stack.target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
+.blk { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; border: 3px solid var(--line); border-radius: 0.8rem; padding: 0.25rem 0.5rem; margin: 0.3rem 0; color: #111; font-weight: bold; }
+.blk.fwd { background: #7bdff2; } .blk.turn { background: #ffd166; } .blk.color { background: #ffadad; } .blk.rep { background: #b5e48c; display: block; }
+.blk.rainbow { background: linear-gradient(90deg, #ff6b6b, #ffd166, #7bdff2, #b2a4ff); } .blk.stamp { background: #cdb4ff; } .blk.pen { background: #dddddd; }
+.blk button { min-height: 2.2rem; min-width: 2.2rem; padding: 0 0.5rem; background: #fff; color: #111; }
+.blk .rephead { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.sw { width: 2rem; height: 2rem; border-radius: 50%; border: 3px solid #111; min-height: 0; min-width: 0; padding: 0; }
+.sw.sel { box-shadow: 0 0 0 4px #111; }
+#toast { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 0.5rem 1rem; border-radius: 1rem; display: none; z-index: 50; max-width: 90%; }
+.dim { opacity: 0.45; pointer-events: none; }
+a.tool { display: block; text-decoration: none; color: var(--ink); border: 3px solid var(--line); border-radius: 0.9rem; padding: 0.7rem; background: var(--card); }
+a.tool b { display: block; }
+body.lean .needfull { opacity: 0.45; pointer-events: none; }
+</style>
+</head>
+<body>
+
+<div id="bar" role="banner">
+  <h1>Evelyn's Play Studio</h1>
+  <div class="row" id="kids" role="group" aria-label="Who is playing?"></div>
+  <div class="grow"></div>
+  <span id="stars" class="chip" aria-live="polite">&#11088; 0</span>
+  <button id="btnAa" type="button" aria-label="Bigger print and high contrast" title="Bigger print and high contrast">Aa+</button>
+  <button id="btnRead" type="button" aria-pressed="true" title="Tap words to hear them">&#128266; Read to me</button>
+  <div class="row seg" role="group" aria-label="Mode">
+    <button id="modePlay" type="button" aria-pressed="true">Play</button>
+    <button id="modeWork" type="button" aria-pressed="false">Workshop</button>
+  </div>
+</div>
+
+<main>
+<!-- ================= PLAY MODE ================= -->
+<div id="playMode">
+
+  <section id="s_home" class="screen on" aria-label="Home">
+    <h2 class="say" id="hello">Hello!</h2>
+    <p class="row"><label for="myName">My name:</label> <input type="text" id="myName" maxlength="20" style="max-width:14rem"></p>
+    <div class="tiles">
+      <button class="tile t1" type="button" data-go="adv"><span class="ico">&#128506;&#65039;</span>Adventure</button>
+      <button class="tile t2" type="button" data-go="turtle"><span class="ico">&#128034;</span>Turtle Blocks</button>
+      <button class="tile t3" type="button" data-go="pet"><span class="ico">&#128062;</span>My Echo Pet</button>
+      <button class="tile t4" type="button" data-go="ask"><span class="ico">&#128214;</span>Ask Evelyn</button>
+      <button class="tile t5" type="button" data-go="packs"><span class="ico">&#128230;</span>Story Packs</button>
+      <button class="tile t6" type="button" data-go="theater"><span class="ico">&#128214;</span>Story icons</button>
+    </div>
+  </section>
+
+  <!-- Adventure -->
+  <section id="s_adv" class="screen" aria-label="Adventure">
+    <button type="button" data-go="home">&#127968; Home</button>
+    <div class="card">
+      <div class="out say" id="advOut" tabindex="0"></div>
+      <div class="row exits" id="advExits" style="margin-top:0.6rem"></div>
+      <div class="row" style="margin-top:0.6rem">
+        <input type="text" id="advAns" placeholder="Type your answer here" aria-label="Your answer" style="flex:1 1 12rem">
+        <button type="button" id="advAnsBtn" class="go">Answer</button>
+        <button type="button" id="advHint" class="warn">Hint</button>
+        <button type="button" data-say-target="#advOut">&#128266;</button>
+      </div>
+      <p id="advBag" class="small"></p>
+    </div>
+  </section>
+
+  <!-- Turtle blocks -->
+  <section id="s_turtle" class="screen" aria-label="Turtle Blocks">
+    <button type="button" data-go="home">&#127968; Home</button>
+    <h2>Turtle Blocks</h2>
+    <p class="small say">Tap a block to add it. Tap a green Repeat block's title to put new blocks inside it.</p>
+    <div class="tgrid">
+      <div>
+        <div class="row" id="palette"></div>
+        <div class="row" style="margin:0.5rem 0">
+          <button type="button" id="tRun" class="go big">&#9654; Run</button>
+          <button type="button" id="tClear" class="pink">Clear</button>
+          <button type="button" id="tSay">&#128266; Read it</button>
+          <button type="button" id="tSave">Save picture</button>
+        </div>
+        <div class="row" id="presets"><span class="small">Try one:</span></div>
+        <h3>My blocks <button type="button" id="tMain" class="small">add to main</button></h3>
+        <div id="prog" class="stack"></div>
+      </div>
+      <div>
+        <canvas id="tcv" class="draw" width="360" height="360" aria-label="Turtle drawing"></canvas>
+        <p id="tmsg" class="small" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Echo pet -->
+  <section id="s_pet" class="screen" aria-label="My Echo Pet">
+    <button type="button" data-go="home">&#127968; Home</button>
+    <h2>My Echo Pet</h2>
+    <div class="tgrid">
+      <div class="card" style="text-align:center">
+        <canvas id="petCv" class="pix" width="256" height="256" aria-label="Your Echo pet"></canvas>
+        <p class="row" style="justify-content:center"><input type="text" id="petName" maxlength="16" placeholder="Pet name" aria-label="Pet name" style="max-width:12rem"></p>
+        <p class="say out" id="petSay" tabindex="0" style="min-height:3rem"></p>
+      </div>
+      <div class="card">
+        <h3>Pick a friend</h3>
+        <div class="row" id="petKinds"></div>
+        <div class="row" style="margin-top:0.6rem">
+          <button type="button" id="petNew" class="warn">&#127922; New look</button>
+          <button type="button" id="petFeed" class="go">&#127822; Feed</button>
+          <button type="button" id="petPlay" class="pink">&#9917; Play</button>
+          <button type="button" id="petHi">&#128266; Say hi</button>
+        </div>
+        <h3>Time of day</h3>
+        <div class="row seg" id="petTime"></div>
+        <p class="small" id="petLevel"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Ask -->
+  <section id="s_ask" class="screen" aria-label="Ask Evelyn">
+    <button type="button" data-go="home">&#127968; Home</button>
+    <h2>Ask Evelyn</h2>
+    <div class="card">
+      <div class="row">
+        <input type="text" id="askQ" placeholder="Ask anything, like: what is a triangle" aria-label="Your question" style="flex:1 1 12rem">
+        <button type="button" id="askBtn" class="go">Ask</button>
+        <button type="button" data-say-target="#askOut">&#128266;</button>
+      </div>
+      <div class="out say" id="askOut" tabindex="0" style="margin-top:0.6rem"></div>
+    </div>
+  </section>
+
+  <!-- Story packs -->
+  <section id="s_packs" class="screen" aria-label="Story Packs">
+    <button type="button" data-go="home">&#127968; Home</button>
+    <h2>Story Packs</h2>
+    <div class="card">
+      <div id="drop" class="drop" tabindex="0" role="button" aria-label="Drop story pack files here, or press Enter to choose files">
+        <div style="font-size:2.4rem">&#128230;</div>
+        <b class="say">Drop a story pack here</b><br>
+        <span class="small">Files that end in <b>.epack.json</b> or <b>.txt</b>. Or tap here to choose.</span>
+      </div>
+      <input type="file" id="packFile" accept=".json,.txt,text/plain,application/json" multiple style="display:none">
+      <p id="packMsg" class="small" aria-live="polite"></p>
+    </div>
+    <div class="card">
+      <h3>Make my own pack</h3>
+      <p class="small say">Write one fact on each line. Use <b>topic: fact</b> or just a sentence.</p>
+      <input type="text" id="mkTitle" maxlength="40" placeholder="Pack name" aria-label="Pack name" style="margin-bottom:0.5rem">
+      <textarea id="mkText" aria-label="Facts, one on each line" placeholder="cats: Cats purr when they are happy.&#10;Spiders have eight legs."></textarea>
+      <div class="row" style="margin-top:0.5rem">
+        <button type="button" id="mkBtn" class="go">Add it and save a pack file</button>
+      </div>
+    </div>
+    <div class="card"><h3>Packs on this computer</h3><div id="packList" class="small"></div></div>
+  </section>
+
+  <!-- Icon theater: pictures and big buttons. The words are the parent's own text. -->
+  <section id="s_theater" class="screen" aria-label="Story icons">
+    <button type="button" data-go="home">&#127968; Home</button>
+    <h2>Story icons</h2>
+    <div class="card">
+      <div id="storyIcons" class="row"></div>
+      <p id="storyLine" class="say" tabindex="0" style="font-size:1.4rem"></p>
+      <div class="row">
+        <button type="button" id="storyPlay" class="go">Play</button>
+        <button type="button" id="storyBack">Back</button>
+        <button type="button" id="storyNext">Next</button>
+      </div>
+      <input type="file" id="storyFile" accept=".txt,.usfm,.xml,.json,text/plain">
+      <p id="storyMsg" class="small" aria-live="polite"></p>
+    </div>
+  </section>
+</div>
+
+<!-- ================= WORKSHOP MODE ================= -->
+<div id="workMode" style="display:none">
+  <h2>Workshop</h2>
+  <p class="small">For the grown-up. These open the full Evelyn labs. They sit beside this file in the full Evelyn folder.<span id="leanNote"></span></p>
+  <div class="tiles needfull-wrap">
+    <a class="tool needfull" href="index.html"><b>Evelyn: full lab</b>Library, tutor, adventure, code, model agent, effort model</a>
+    <a class="tool needfull" href="affect_lab.html"><b>Affect lab</b>Moods and feelings experiments</a>
+    <a class="tool needfull" href="test_browser.html"><b>Browser tests</b>Run the core test pages</a>
+    <a class="tool needfull" href="test_all_frontier.html"><b>Frontier tests</b>All newer modules at once</a>
+    <a class="tool needfull" href="test_syntax_reasoner.html"><b>Syntax reasoner tests</b></a>
+    <a class="tool needfull" href="test_manual_forge.html"><b>Manual forge tests</b></a>
+    <a class="tool needfull" href="bench_turbo.html"><b>Speed bench</b>Turbo timing</a>
+    <a class="tool needfull" href="bench_cpu_probe.html"><b>CPU probe</b>What this computer can do</a>
+    <a class="tool needfull" href="how_to_make_evelyn.html"><b>How To Make Evelyn</b>Inference labs, 8-week plan, full module map, build &amp; deploy</a>
+    <a class="tool needfull" href="evelyn_matrix_gui.html"><b>Matrix Chat &amp; Fleet GUI</b>6-mode CPU/Multi-GPU matrix, live system resources &amp; context sliders</a>
+  </div>
+
+  <div class="card">
+    <h3>Painter lab</h3>
+    <p class="small">Zero-weight 3-pass painter (<code>EvelynHierPaint</code>). Coarse regions, Kelvin light with cavity shading, cut-edge skip.</p>
+    <div class="row">
+      <select id="pnScene" aria-label="Scene" style="max-width:10rem"></select>
+      <select id="pnKelvin" aria-label="Light colour" style="max-width:12rem"></select>
+      <input type="number" id="pnSeed" value="7" aria-label="Seed" style="max-width:6rem">
+      <select id="pnSize" aria-label="Size" style="max-width:7rem"><option>64</option><option selected>96</option><option>128</option></select>
+      <button type="button" id="pnGo" class="go">Paint</button>
+    </div>
+    <canvas id="pnCv" class="pix" width="128" height="128" style="width:256px;height:256px;margin-top:0.5rem"></canvas>
+    <p class="small" id="pnStat"></p>
+  </div>
+
+  <div class="card">
+    <h3>Pixel brain lab (PXL1)</h3>
+    <p class="small">Tiny one-step sprite maker. Without a weights file it paints from the built-in recipe. Train one with <code>python tools/train_pxl1.py --builtin-sprites</code>, then load the <code>.pxl1</code> here.</p>
+    <div class="row">
+      <input type="file" id="pxFile" accept=".pxl1">
+      <button type="button" id="pxRand">Random weights (test)</button>
+      <button type="button" id="pxProc">Built-in recipe</button>
+      <select id="pxCls" aria-label="Class" style="max-width:6rem"></select>
+      <input type="number" id="pxSeed" value="3" aria-label="Seed" style="max-width:6rem">
+      <button type="button" id="pxGo" class="go">Draw</button>
+    </div>
+    <canvas id="pxCv" class="pix" width="32" height="32" style="width:192px;height:192px;margin-top:0.5rem"></canvas>
+    <p class="small" id="pxInfo"></p>
+  </div>
+
+  <div class="card small">
+    <h3>Command line</h3>
+    <p><code>node tools/export_play_bundle.mjs</code> makes a small <code>dist_play/</code> folder for a USB stick.<br>
+       <code>node tools/export_play_bundle.mjs --with-workshop</code> adds the full labs.<br>
+       <code>python tools/train_pxl1.py --builtin-sprites</code> trains the pixel brain (use the GPU queue for CUDA).</p>
+  </div>
+</div>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="evelyn_core.js"></script>
+<script src="evelyn_pbr_math.js"></script>
+<script src="evelyn_hier_paint.js"></script>
+<script src="evelyn_pxl1.js"></script>
+<script src="evelyn_book_cinema.js"></script>
+<script src="play_bundle.js" onerror="void 0"></script>
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- small helpers ---------- */
+  function $(id) { return document.getElementById(id); }
+  function qa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  var memKv = {};
+  var kv = {
+    get: function (k, dflt) {
+      var raw = null;
+      try { raw = window.localStorage.getItem(k); } catch (e) { raw = Object.prototype.hasOwnProperty.call(memKv, k) ? memKv[k] : null; }
+      if (raw === null || raw === undefined) return dflt;
+      try { return JSON.parse(raw); } catch (e2) { return dflt; }
+    },
+    set: function (k, v) {
+      var s = JSON.stringify(v);
+      try { window.localStorage.setItem(k, s); } catch (e) { memKv[k] = s; }
+    }
+  };
+  var toastTimer = 0;
+  function toast(msg) {
+    var t = $("toast"); t.textContent = msg; t.style.display = "block";
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.style.display = "none"; }, 2600);
+  }
+  function hashStr(s) { var h = 2166136261; s = String(s); for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 16777619) >>> 0; } return h >>> 0; }
+
+  var bundle = window.EVELYN_PLAY_BUNDLE || null;
+  if (bundle && bundle.workshop === false) {
+    document.body.className += " lean";
+    $("leanNote").textContent = " This is the small USB copy, so the full labs are not in it. Copy the whole Evelyn folder, or export with --with-workshop.";
+  }
+
+  /* ---------- read aloud ---------- */
+  var readOn = true;
+  function say(text) {
+    var t = String(text || "").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
+    if (!t) return;
+    try {
+      if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
+        window.speechSynthesis.cancel();
+        var u = new window.SpeechSynthesisUtterance(t);
+        u.rate = 0.9;
+        window.speechSynthesis.speak(u);
+        return;
+      }
+    } catch (e) {}
+    try { if (window.Evelyn && Evelyn.AudioDriver && Evelyn.AudioDriver.playRetroChirp) { Evelyn.AudioDriver.playRetroChirp(t); return; } } catch (e2) {}
+    toast("This computer has no voice to read with.");
+  }
+  function applyReadClass() { document.body.className = document.body.className.replace(/\breading\b/g, "").replace(/\s+/g, " "); if (readOn) document.body.className += " reading"; $("btnRead").setAttribute("aria-pressed", readOn ? "true" : "false"); }
+  $("btnRead").onclick = function () { readOn = !readOn; prefs.read = readOn; kv.set("evelyn_play_prefs", prefs); applyReadClass(); toast(readOn ? "Tap words to hear them." : "Reading aloud is off."); };
+  document.addEventListener("click", function (ev) {
+    var t = ev.target, btn = null, n = 0;
+    while (t && t !== document && n < 6) {
+      if (t.getAttribute && t.getAttribute("data-say-target")) { btn = t; break; }
+      t = t.parentNode; n++;
+    }
+    if (btn) { var tg = document.querySelector(btn.getAttribute("data-say-target")); if (tg) say(tg.textContent); return; }
+    t = ev.target; n = 0;
+    while (t && t !== document && n < 6) {
+      if (readOn && t.classList && t.classList.contains("say")) { say(t.getAttribute("data-say") || t.textContent); return; }
+      t = t.parentNode; n++;
+    }
+  });
+
+  /* ---------- print size and contrast (Aa+) ---------- */
+  var SIZES = [{ fs: 1, hc: false, name: "Normal print" }, { fs: 1.3, hc: false, name: "Large print" }, { fs: 1.65, hc: false, name: "Huge print" }, { fs: 1.65, hc: true, name: "Huge print, high contrast" }];
+  var prefs = kv.get("evelyn_play_prefs", { size: 0, read: true, kid: "fox" });
+  if (typeof prefs.size !== "number" || prefs.size < 0 || prefs.size > 3) prefs.size = 0;
+  readOn = prefs.read !== false;
+  function applySize() {
+    var s = SIZES[prefs.size];
+    document.documentElement.style.setProperty("--fs", String(s.fs));
+    document.body.className = document.body.className.replace(/\bhc\b/g, "").replace(/\s+/g, " ");
+    if (s.hc) document.body.className += " hc";
+  }
+  $("btnAa").onclick = function () { prefs.size = (prefs.size + 1) % SIZES.length; kv.set("evelyn_play_prefs", prefs); applySize(); toast(SIZES[prefs.size].name); };
+
+  /* ---------- library, children, profiles ---------- */
+  var Ev = window.Evelyn;
+  if (!Ev) { document.body.insertBefore(el("p", "card", "evelyn_core.js did not load. Keep play_studio.html next to it."), document.body.firstChild); return; }
+  var lib = new Ev.LibraryStore();
+  if (!lib.load()) { lib.loadStarterPack(); lib.save(); }
+
+  var KIDS = [{ id: "fox", icon: "\uD83E\uDD8A", label: "Fox" }, { id: "octo", icon: "\uD83D\uDC19", label: "Octopus" }, { id: "uni", icon: "\uD83E\uDD84", label: "Unicorn" }, { id: "turtle", icon: "\uD83D\uDC22", label: "Turtle" }];
+  var PET_KINDS = [{ icon: "\uD83D\uDC31", name: "Cat" }, { icon: "\uD83D\uDC36", name: "Dog" }, { icon: "\uD83D\uDC38", name: "Frog" }, { icon: "\uD83D\uDC27", name: "Penguin" }, { icon: "\uD83E\uDD8B", name: "Bug" }, { icon: "\uD83D\uDC09", name: "Dragon" }, { icon: "\uD83D\uDC19", name: "Octo" }, { icon: "\uD83E\uDD84", name: "Pony" }];
+  var cur = null, pm = null, adv = null, tutor = null, extra = null;
+
+  function kidById(id) { for (var i = 0; i < KIDS.length; i++) if (KIDS[i].id === id) return KIDS[i]; return KIDS[0]; }
+  function saveExtra() { kv.set("evelyn_play_child_" + cur.id, extra); }
+  function level() { return Math.floor(pm.profile.xp / 50) + 1; }
+  function refreshStars() { $("stars").textContent = "\u2B50 " + pm.profile.xp + "  \u2022  Level " + level(); }
+
+  function selectKid(id) {
+    cur = kidById(id);
+    prefs.kid = cur.id; kv.set("evelyn_play_prefs", prefs);
+    pm = new Ev.ProfileManager("evelyn_profile_play_" + cur.id);
+    pm.load();
+    if (!pm.profile.name || pm.profile.name === "Explorer") { pm.profile.name = cur.label; pm.save(); }
+    adv = new Ev.AdventureEngine(pm, lib);
+    tutor = new Ev.SwarmTutor(lib, pm, new Ev.Tiny2Model());
+    extra = kv.get("evelyn_play_child_" + cur.id, null) || {};
+    if (!extra.pet) extra.pet = { cls: 0, seed: hashStr(cur.id) % 1000, name: "", time: 0 };
+    if (!extra.prog) extra.prog = [];
+    saveExtra();
+    qa("#kids button").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-kid") === cur.id ? "true" : "false"); });
+    $("myName").value = pm.profile.name;
+    $("hello").textContent = "Hello, " + pm.profile.name + "!";
+    refreshStars();
+    prog = extra.prog; target = prog;
+    if (screenNow === "adv") renderAdv(); else if (screenNow === "turtle") { renderProg(); drawStatic(); } else if (screenNow === "pet") renderPet(); else if (screenNow === "packs") renderPacks();
+  }
+  KIDS.forEach(function (k) {
+    var b = el("button", "kid", k.icon); b.type = "button"; b.setAttribute("data-kid", k.id); b.setAttribute("aria-label", "Player: " + k.label); b.title = k.label; b.setAttribute("aria-pressed", "false");
+    b.onclick = function () { selectKid(k.id); toast("Hi, " + pm.profile.name + "!"); };
+    $("kids").appendChild(b);
+  });
+  $("myName").onchange = function () {
+    var v = $("myName").value.replace(/[^A-Za-z0-9 \-']/g, "").slice(0, 20);
+    if (!v) v = cur.label;
+    pm.profile.name = v; pm.save(); $("myName").value = v; $("hello").textContent = "Hello, " + v + "!";
+  };
+
+  /* ---------- screens ---------- */
+  var screenNow = "home";
+  function show(name) {
+    screenNow = name;
+    qa(".screen").forEach(function (s) { s.className = "screen" + (s.id === "s_" + name ? " on" : ""); });
+    if (name === "adv") renderAdv();
+    if (name === "turtle") { renderProg(); drawStatic(); }
+    if (name === "pet") renderPet();
+    if (name === "packs") renderPacks();
+    if (name === "theater") renderTheater();
+    if (name === "ask") $("askQ").focus();
+    window.scrollTo(0, 0);
+  }
+  qa("[data-go]").forEach(function (b) { b.onclick = function () { show(b.getAttribute("data-go")); }; });
+
+  function setMode(work) {
+    $("playMode").style.display = work ? "none" : "block";
+    $("workMode").style.display = work ? "block" : "none";
+    $("modePlay").setAttribute("aria-pressed", work ? "false" : "true");
+    $("modeWork").setAttribute("aria-pressed", work ? "true" : "false");
+    if (work) initWorkshop();
+  }
+  $("modePlay").onclick = function () { setMode(false); };
+  $("modeWork").onclick = function () { setMode(true); };
+
+  /* ---------- Adventure ---------- */
+  var DIRS = { north: "\u2B06\uFE0F North", south: "\u2B07\uFE0F South", east: "\u27A1\uFE0F East", west: "\u2B05\uFE0F West" };
+  function renderAdv(msg) {
+    var st = pm.profile.adventureState, room = Ev.ROOMS[st.room] || Ev.ROOMS.camp;
+    $("advOut").textContent = msg || adv.look();
+    var ex = $("advExits"); ex.innerHTML = "";
+    room.exits.forEach(function (e) {
+      var b = el("button", "", "Go " + (DIRS[e[0]] || e[0])); b.type = "button";
+      b.onclick = function () { renderAdv(adv.command("GO " + e[0])); };
+      ex.appendChild(b);
+    });
+    var bag = $("advBag"); bag.textContent = "";
+    if (st.inventory.length) { bag.appendChild(document.createTextNode("\uD83C\uDF92 My bag: ")); st.inventory.forEach(function (it) { bag.appendChild(el("span", "chip", it)); }); }
+    refreshStars();
+  }
+  $("advAnsBtn").onclick = function () {
+    var v = $("advAns").value; if (!v) return;
+    var before = pm.profile.xp, out = adv.command("ANSWER " + v);
+    $("advAns").value = "";
+    renderAdv(out);
+    if (pm.profile.xp > before) { $("advOut").className = "out say pulse"; setTimeout(function () { $("advOut").className = "out say"; }, 700); if (readOn) say("Correct!"); }
+  };
+  $("advAns").onkeydown = function (e) { if (e.keyCode === 13) $("advAnsBtn").onclick(); };
+  $("advHint").onclick = function () { renderAdv(adv.command("HINT")); };
+
+  /* ---------- Ask Evelyn ---------- */
+  function ask() {
+    var q = $("askQ").value; if (!q) return;
+    var r = tutor.ask(q);
+    $("askOut").textContent = r.text.replace(/^\[(READ|AUDIO|DO|MIX)\]\s*/, "");
+    refreshStars();
+  }
+  $("askBtn").onclick = ask;
+  $("askQ").onkeydown = function (e) { if (e.keyCode === 13) ask(); };
+
+  /* ---------- Turtle blocks ---------- */
+  var COLORS = ["#e63946", "#f77f00", "#ffb703", "#2fb872", "#1d9bf0", "#7b2ff7", "#ff4d9d", "#222222"];
+  var prog = [], target = prog, MAXSEG = 4000;
+  var tcv = $("tcv"), tctx = tcv.getContext("2d"), anim = 0, ranProgs = {};
+  var PALETTE = [
+    { label: "Forward", mk: function () { return { t: "fwd", n: 5 }; } },
+    { label: "Turn right", mk: function () { return { t: "turn", dir: 1, deg: 90 }; } },
+    { label: "Turn left", mk: function () { return { t: "turn", dir: -1, deg: 90 }; } },
+    { label: "Colour", mk: function () { return { t: "color", c: COLORS[prog.length % COLORS.length] }; } },
+    { label: "Rainbow", mk: function () { return { t: "rainbow" }; } },
+    { label: "Repeat", mk: function () { return { t: "rep", n: 4, body: [] }; } },
+    { label: "Star", mk: function () { return { t: "stamp" }; } },
+    { label: "Pen up/down", mk: function () { return { t: "pen", down: false }; } }
+  ];
+  var PRESETS = {
+    "Square": [{ t: "color", c: "#1d9bf0" }, { t: "rep", n: 4, body: [{ t: "fwd", n: 8 }, { t: "turn", dir: 1, deg: 90 }] }],
+    "Star": [{ t: "color", c: "#ffb703" }, { t: "rep", n: 5, body: [{ t: "fwd", n: 14 }, { t: "turn", dir: 1, deg: 144 }] }],
+    "Flower": [{ t: "rainbow" }, { t: "rep", n: 12, body: [{ t: "rep", n: 4, body: [{ t: "fwd", n: 4 }, { t: "turn", dir: 1, deg: 90 }] }, { t: "turn", dir: 1, deg: 30 }] }],
+    "Spiral": [{ t: "rainbow" }, { t: "rep", n: 30, body: [{ t: "fwd", n: 3 }, { t: "turn", dir: 1, deg: 60 }, { t: "fwd", n: 1 }, { t: "stamp" }] }]
+  };
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function clampN(v, lo, hi) { v = Math.floor(Number(v)); if (isNaN(v)) v = lo; return Math.max(lo, Math.min(hi, v)); }
+
+  function saveProg() { extra.prog = prog; saveExtra(); }
+  function add(b) { target.push(b); saveProg(); renderProg(); }
+
+  PALETTE.forEach(function (p) {
+    var b = el("button", "", p.label); b.type = "button";
+    b.onclick = function () { add(p.mk()); };
+    $("palette").appendChild(b);
+  });
+  Object.keys(PRESETS).forEach(function (name) {
+    var b = el("button", "", name); b.type = "button";
+    b.onclick = function () { prog.length = 0; clone(PRESETS[name]).forEach(function (x) { prog.push(x); }); target = prog; saveProg(); renderProg(); runProg(); };
+    $("presets").appendChild(b);
+  });
+
+  function stepper(b, key, lo, hi, step, suffix) {
+    var wrap = document.createDocumentFragment();
+    var minus = el("button", "", "\u2212"); minus.type = "button"; minus.setAttribute("aria-label", "less");
+    var val = el("span", "", b[key] + (suffix || ""));
+    var plus = el("button", "", "+"); plus.type = "button"; plus.setAttribute("aria-label", "more");
+    minus.onclick = function (e) { e.stopPropagation(); b[key] = clampN(b[key] - step, lo, hi); saveProg(); renderProg(); };
+    plus.onclick = function (e) { e.stopPropagation(); b[key] = clampN(b[key] + step, lo, hi); saveProg(); renderProg(); };
+    wrap.appendChild(minus); wrap.appendChild(val); wrap.appendChild(plus);
+    return wrap;
+  }
+  function delBtn(list, i) {
+    var d = el("button", "", "\u2715"); d.type = "button"; d.setAttribute("aria-label", "remove block");
+    d.onclick = function (e) { e.stopPropagation(); list.splice(i, 1); if (!containsList(prog, target)) target = prog; saveProg(); renderProg(); };
+    return d;
+  }
+  function containsList(list, tgt) {
+    if (list === tgt) return true;
+    for (var i = 0; i < list.length; i++) if (list[i].t === "rep" && containsList(list[i].body, tgt)) return true;
+    return false;
+  }
+  function blockNode(b, list, i) {
+    var n = el("div", "blk " + b.t);
+    if (b.t === "fwd") {
+      n.appendChild(document.createTextNode("\u2B06 Forward ")); n.appendChild(stepper(b, "n", 1, 30, 1, ""));
+    } else if (b.t === "turn") {
+      var dirb = el("button", "", b.dir > 0 ? "\u21B7 right" : "\u21B6 left"); dirb.type = "button";
+      dirb.onclick = function (e) { e.stopPropagation(); b.dir = -b.dir; saveProg(); renderProg(); };
+      n.appendChild(document.createTextNode("Turn ")); n.appendChild(dirb); n.appendChild(stepper(b, "deg", 15, 180, 15, "\u00B0"));
+    } else if (b.t === "color") {
+      n.appendChild(document.createTextNode("Colour "));
+      COLORS.forEach(function (c) {
+        var s = el("button", "sw" + (b.c === c ? " sel" : "")); s.type = "button"; s.style.background = c; s.setAttribute("aria-label", "colour " + c);
+        s.onclick = function (e) { e.stopPropagation(); b.c = c; saveProg(); renderProg(); };
+        n.appendChild(s);
+      });
+    } else if (b.t === "rainbow") {
+      n.appendChild(document.createTextNode("\uD83C\uDF08 Rainbow pen"));
+    } else if (b.t === "stamp") {
+      n.appendChild(document.createTextNode("\u2B50 Star stamp"));
+    } else if (b.t === "pen") {
+      var pb = el("button", "", b.down ? "pen DOWN (draws)" : "pen UP (moves only)"); pb.type = "button";
+      pb.onclick = function (e) { e.stopPropagation(); b.down = !b.down; saveProg(); renderProg(); };
+      n.appendChild(pb);
+    } else if (b.t === "rep") {
+      var head = el("div", "rephead");
+      var title = el("button", "", "\uD83D\uDD01 Repeat"); title.type = "button"; title.setAttribute("aria-label", "put new blocks inside this repeat");
+      title.onclick = function (e) { e.stopPropagation(); target = b.body; renderProg(); toast("New blocks go inside this repeat."); };
+      head.appendChild(title); head.appendChild(stepper(b, "n", 1, 36, 1, " times"));
+      n.appendChild(head);
+      var inner = el("div", "stack" + (target === b.body ? " target" : "")); renderList(inner, b.body);
+      if (!b.body.length) inner.appendChild(el("span", "small", "empty"));
+      n.appendChild(inner);
+    }
+    n.appendChild(delBtn(list, i));
+    return n;
+  }
+  function renderList(host, list) { list.forEach(function (b, i) { host.appendChild(blockNode(b, list, i)); }); }
+  function renderProg() {
+    var host = $("prog"); host.innerHTML = "";
+    host.className = "stack" + (target === prog ? " target" : "");
+    renderList(host, prog);
+    if (!prog.length) host.appendChild(el("span", "small", "No blocks yet. Tap a block above."));
+  }
+  $("tMain").onclick = function () { target = prog; renderProg(); toast("New blocks go to the main list."); };
+
+  /* compile the blocks into line segments (pure and deterministic) */
+  function compile(list) {
+    var segs = [], s = { x: 180, y: 180, a: -90, down: true, c: "#222222", rb: false, hue: 0 }, count = 0, overflow = false;
+    function col() { if (s.rb) { var c = "hsl(" + (s.hue % 360) + ",90%,52%)"; s.hue += 14; return c; } return s.c; }
+    function run(l) {
+      for (var i = 0; i < l.length; i++) {
+        if (count > MAXSEG) { overflow = true; return; }
+        var b = l[i];
+        if (b.t === "fwd") {
+          var len = clampN(b.n, 1, 30) * 10, r = s.a * Math.PI / 180, nx = s.x + Math.cos(r) * len, ny = s.y + Math.sin(r) * len;
+          segs.push({ k: "l", x0: s.x, y0: s.y, x1: nx, y1: ny, c: col(), d: s.down }); s.x = nx; s.y = ny; count++;
+        } else if (b.t === "turn") { s.a += (b.dir > 0 ? 1 : -1) * clampN(b.deg, 1, 360); }
+        else if (b.t === "color") { s.c = /^#[0-9a-fA-F]{6}$/.test(b.c) ? b.c : "#222222"; s.rb = false; }
+        else if (b.t === "rainbow") { s.rb = true; }
+        else if (b.t === "pen") { s.down = !!b.down; }
+        else if (b.t === "stamp") { segs.push({ k: "s", x0: s.x, y0: s.y, c: col() }); count++; }
+        else if (b.t === "rep") { var n = clampN(b.n, 1, 36); for (var j = 0; j < n; j++) { run(b.body || []); if (overflow) return; } }
+      }
+    }
+    run(list);
+    return { segs: segs, end: { x: s.x, y: s.y, a: s.a }, overflow: overflow };
+  }
+  function drawStar(ctx, x, y, r, c) {
+    ctx.fillStyle = c; ctx.beginPath();
+    for (var i = 0; i < 10; i++) { var rr = i % 2 ? r * 0.45 : r, an = -Math.PI / 2 + i * Math.PI / 5; ctx.lineTo(x + Math.cos(an) * rr, y + Math.sin(an) * rr); }
+    ctx.closePath(); ctx.fill(); ctx.strokeStyle = "#111"; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  function drawTurtle(ctx, x, y, a) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a * Math.PI / 180);
+    ctx.fillStyle = "#2fb872"; ctx.strokeStyle = "#111"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-9, 8); ctx.lineTo(-5, 0); ctx.lineTo(-9, -8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  function drawBase() {
+    tctx.fillStyle = "#fffdf5"; tctx.fillRect(0, 0, 360, 360);
+    tctx.strokeStyle = "#e8e2cf"; tctx.lineWidth = 1;
+    for (var g = 0; g <= 360; g += 30) { tctx.beginPath(); tctx.moveTo(g, 0); tctx.lineTo(g, 360); tctx.moveTo(0, g); tctx.lineTo(360, g); tctx.stroke(); }
+  }
+  function drawSegs(segs, upto) {
+    drawBase();
+    tctx.lineCap = "round"; tctx.lineJoin = "round"; tctx.lineWidth = 5;
+    for (var i = 0; i < upto && i < segs.length; i++) {
+      var g = segs[i];
+      if (g.k === "l") { if (g.d) { tctx.strokeStyle = g.c; tctx.beginPath(); tctx.moveTo(g.x0, g.y0); tctx.lineTo(g.x1, g.y1); tctx.stroke(); } }
+      else drawStar(tctx, g.x0, g.y0, 11, g.c);
+    }
+  }
+  function drawStatic() { if (anim) { cancelAnimationFrame(anim); anim = 0; } var c = compile(prog); drawSegs(c.segs, c.segs.length); drawTurtle(tctx, c.end.x, c.end.y, c.end.a); }
+  function runProg() {
+    if (anim) { cancelAnimationFrame(anim); anim = 0; }
+    var c = compile(prog), i = 0, total = c.segs.length, per = Math.max(1, Math.ceil(total / 150));
+    var reduce = false; try { reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) {}
+    $("tmsg").textContent = total ? "Drawing " + total + " pieces..." : "Add some blocks first.";
+    if (!total) { drawStatic(); return; }
+    function frame() {
+      i += per; if (reduce) i = total;
+      drawSegs(c.segs, i);
+      var endp = i >= total ? c.end : (function () { var g = c.segs[Math.min(i, total) - 1]; return g.k === "l" ? { x: g.x1, y: g.y1, a: c.end.a } : { x: g.x0, y: g.y0, a: c.end.a }; })();
+      drawTurtle(tctx, endp.x, endp.y, c.end.a);
+      if (i < total) anim = requestAnimationFrame(frame);
+      else {
+        anim = 0;
+        $("tmsg").textContent = c.overflow ? "Wow, that is a LOT of drawing! I stopped at " + MAXSEG + " pieces." : "Done! " + total + " pieces.";
+        var key = JSON.stringify(prog);
+        if (!ranProgs[cur.id + key] && total > 2) { ranProgs[cur.id + key] = true; pm.recordSuccess("turtle blocks", 5); refreshStars(); }
+      }
+    }
+    anim = requestAnimationFrame(frame);
+  }
+  function describe(list, depth) {
+    var out = [];
+    list.forEach(function (b) {
+      if (b.t === "fwd") out.push("go forward " + b.n);
+      else if (b.t === "turn") out.push("turn " + (b.dir > 0 ? "right " : "left ") + b.deg + " degrees");
+      else if (b.t === "color") out.push("pick a colour");
+      else if (b.t === "rainbow") out.push("use the rainbow pen");
+      else if (b.t === "stamp") out.push("stamp a star");
+      else if (b.t === "pen") out.push(b.down ? "put the pen down" : "lift the pen");
+      else if (b.t === "rep") out.push("repeat " + b.n + " times: " + describe(b.body || [], depth + 1) + ". then");
+    });
+    return out.join(", ");
+  }
+  $("tRun").onclick = runProg;
+  $("tClear").onclick = function () { prog.length = 0; target = prog; saveProg(); renderProg(); drawStatic(); $("tmsg").textContent = ""; };
+  $("tSay").onclick = function () { say(prog.length ? "My program: " + describe(prog, 0) : "There are no blocks yet."); };
+  $("tSave").onclick = function () {
+    try {
+      tcv.toBlob(function (blob) { var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "my-turtle-picture.png"; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000); });
+    } catch (e) { toast("Could not save the picture here."); }
+  };
+
+  /* ---------- Echo pet ---------- */
+  var TIMES = [{ label: "\uD83C\uDF05 Morning", K: 5500, name: "Daylight" }, { label: "\uD83C\uDF07 Evening", K: 3200, name: "Gallery Warm" }, { label: "\uD83C\uDF19 Night", K: 9000, name: "Shade Blue" }];
+  var petModel = null, petSprite = null;
+  function getPetModel() { if (!petModel && window.EvelynPxl1) petModel = new window.EvelynPxl1.TinyPxl1Model(); return petModel; }
+  PET_KINDS.forEach(function (k, i) {
+    var b = el("button", "kid", k.icon); b.type = "button"; b.setAttribute("aria-label", k.name); b.title = k.name; b.setAttribute("data-kind", String(i));
+    b.onclick = function () { extra.pet.cls = i; saveExtra(); renderPet(); };
+    $("petKinds").appendChild(b);
+  });
+  TIMES.forEach(function (t, i) {
+    var b = el("button", "", t.label); b.type = "button"; b.setAttribute("data-t", String(i));
+    b.onclick = function () { extra.pet.time = i; saveExtra(); renderPet(); };
+    $("petTime").appendChild(b);
+  });
+  function petSay(text) { $("petSay").textContent = text; if (readOn) say(text); }
+  function renderPet() {
+    var p = extra.pet, m = getPetModel(), cv = $("petCv"), ctx = cv.getContext("2d");
+    qa("#petKinds button").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-kind") === String(p.cls) ? "true" : "false"); });
+    qa("#petTime button").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-t") === String(p.time) ? "true" : "false"); });
+    $("petName").value = p.name || "";
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = "#222"; ctx.fillRect(0, 0, 256, 256);
+    var tm = TIMES[p.time] || TIMES[0];
+    if (window.EvelynHierPaint) {
+      try {
+        var bg = window.EvelynHierPaint.paint(64, 64, { scene: "island", seed: hashStr(cur.id) % 997, kelvin: tm.K });
+        var off = document.createElement("canvas"); off.width = 64; off.height = 64;
+        var oc = off.getContext("2d"), img = oc.createImageData(64, 64); img.data.set(bg); oc.putImageData(img, 0, 0);
+        ctx.drawImage(off, 0, 0, 256, 256);
+      } catch (e) { ctx.fillStyle = "#7bdff2"; ctx.fillRect(0, 0, 256, 256); }
+    } else { ctx.fillStyle = "#7bdff2"; ctx.fillRect(0, 0, 256, 256); }
+    if (m) {
+      try {
+        var sp = m.generate(p.cls, p.seed), sz = (m.shape && m.shape.size) || 32;
+        var so = document.createElement("canvas"); so.width = sz; so.height = sz;
+        var sc = so.getContext("2d"), si = sc.createImageData(sz, sz); si.data.set(sp); sc.putImageData(si, 0, 0);
+        var grow = Math.min(2, 1 + (level() - 1) * 0.05), px = Math.round(150 * grow);
+        ctx.drawImage(so, Math.round(128 - px / 2), Math.round(196 - px), px, px);
+      } catch (e2) { petSay("My picture is hiding!"); }
+    }
+    $("petLevel").textContent = (p.name || "Your pet") + " is level " + level() + ". Do adventures and turtle drawings to help it grow!";
+  }
+  $("petName").onchange = function () { extra.pet.name = $("petName").value.replace(/[^A-Za-z0-9 \-']/g, "").slice(0, 16); saveExtra(); renderPet(); };
+  $("petNew").onclick = function () { extra.pet.seed = (extra.pet.seed * 7 + 13 + Math.floor(Math.random() * 1000)) % 100000; saveExtra(); renderPet(); petSay("Ta-da! A brand new look!"); };
+  $("petFeed").onclick = function () { pm.recordSuccess("", 2); refreshStars(); petSay("Yum yum! Thank you" + (extra.pet.name ? ", " + pm.profile.name : "") + "!"); };
+  $("petPlay").onclick = function () { pm.recordSuccess("", 2); refreshStars(); petSay("Wheee! Again, again!"); };
+  $("petHi").onclick = function () { petSay("Hi " + pm.profile.name + "! I am " + (extra.pet.name || "your Echo pet") + "."); };
+
+  /* ---------- Story packs (.epack.json and .txt) ---------- */
+  var LIM = { entries: 2000, topic: 60, fact: 600, ex: 300, file: 600000 };
+  function s(v, n) { return String(v === undefined || v === null ? "" : v).replace(/[\r\n\t]+/g, " ").replace(/^\s+|\s+$/g, "").slice(0, n); }
+  function validatePack(o) {
+    var errs = [];
+    if (!o || typeof o !== "object") return { ok: false, errs: ["not a pack"] };
+    var arr = o.entries;
+    if (!(arr instanceof Array) || !arr.length) return { ok: false, errs: ["no entries"] };
+    var ents = [];
+    for (var i = 0; i < arr.length && ents.length < LIM.entries; i++) {
+      var e = arr[i] || {}, topic = s(e.topic, LIM.topic), fact = s(e.fact, LIM.fact);
+      if (!topic || !fact) { errs.push("entry " + (i + 1) + " needs a topic and a fact"); continue; }
+      ents.push({ topic: topic, fact: fact, ex: s(e.ex, LIM.ex), cat: s(e.cat, 30) || "pack" });
+    }
+    if (!ents.length) return { ok: false, errs: errs.length ? errs : ["no usable entries"] };
+    var title = s(o.title, 40) || "My pack";
+    var id = s(o.id, 60) || ("pack-" + hashStr(title + ents.length));
+    return { ok: true, errs: errs, pack: { format: "epack", version: 1, id: id, title: title, audience: s(o.audience, 20) || "kids", entries: ents } };
+  }
+  function packRegistry() { return kv.get("evelyn_play_packs", []); }
+  function addPack(pack) {
+    var reg = packRegistry(), i;
+    for (i = 0; i < reg.length; i++) if (reg[i].id === pack.id) return { added: 0, dup: true };
+    for (i = 0; i < pack.entries.length; i++) { var e = pack.entries[i]; lib.addEntry(e.topic, e.cat, e.fact, e.ex); }
+    lib.save();
+    reg.push({ id: pack.id, title: pack.title, count: pack.entries.length, at: new Date().toISOString().slice(0, 10) });
+    kv.set("evelyn_play_packs", reg);
+    return { added: pack.entries.length, dup: false };
+  }
+  function packMsg(t) { $("packMsg").textContent = t; if (readOn && t) toast(t); }
+  function handleFiles(files) {
+    var i;
+    for (i = 0; i < files.length; i++) (function (f) {
+      if (f.size > LIM.file) { packMsg(f.name + " is too big for this little studio."); return; }
+      var rd = new FileReader();
+      rd.onload = function () {
+        var text = String(rd.result || ""), name = f.name || "file";
+        try {
+          if (/\.json$/i.test(name) || /\.epack\.json$/i.test(name)) {
+            var v = validatePack(JSON.parse(text));
+            if (!v.ok) { packMsg(name + ": " + v.errs[0]); return; }
+            var r = addPack(v.pack);
+            packMsg(r.dup ? name + " is already on this computer." : "Added " + r.added + " facts from " + v.pack.title + (v.errs.length ? " (skipped " + v.errs.length + ")" : "") + ".");
+          } else {
+            var id = "txt-" + hashStr(name + text.length + hashStr(text)), reg = packRegistry(), dup = false, k;
+            for (k = 0; k < reg.length; k++) if (reg[k].id === id) dup = true;
+            if (dup) { packMsg(name + " is already on this computer."); return; }
+            var n = lib.ingestPlainText(text.slice(0, LIM.file), name);
+            lib.save(); reg.push({ id: id, title: name, count: n || 0, at: new Date().toISOString().slice(0, 10) }); kv.set("evelyn_play_packs", reg);
+            packMsg("Added " + (n || 0) + " pieces from " + name + ".");
+          }
+        } catch (e) { packMsg(name + " could not be read."); }
+        renderPacks();
+      };
+      rd.onerror = function () { packMsg(f.name + " could not be opened."); };
+      rd.readAsText(f);
+    })(files[i]);
+  }
+  var drop = $("drop");
+  drop.onclick = function () { $("packFile").click(); };
+  drop.onkeydown = function (e) { if (e.keyCode === 13 || e.keyCode === 32) { e.preventDefault(); $("packFile").click(); } };
+  $("packFile").onchange = function () { handleFiles(this.files); this.value = ""; };
+  ["dragenter", "dragover"].forEach(function (n) { drop.addEventListener(n, function (e) { e.preventDefault(); drop.className = "drop over"; }); });
+  ["dragleave", "drop"].forEach(function (n) { drop.addEventListener(n, function (e) { e.preventDefault(); drop.className = "drop"; }); });
+  drop.addEventListener("drop", function (e) { if (e.dataTransfer && e.dataTransfer.files) handleFiles(e.dataTransfer.files); });
+  window.addEventListener("dragover", function (e) { e.preventDefault(); });
+  window.addEventListener("drop", function (e) { e.preventDefault(); });
+
+  $("mkBtn").onclick = function () {
+    var lines = $("mkText").value.split(/\r?\n/), ents = [], i;
+    for (i = 0; i < lines.length; i++) {
+      var ln = s(lines[i], 700); if (!ln) continue;
+      var c = ln.indexOf(":");
+      if (c > 0 && c < 40) ents.push({ topic: ln.slice(0, c), fact: ln.slice(c + 1) });
+      else ents.push({ topic: ln.split(" ").slice(0, 3).join(" "), fact: ln });
+    }
+    var title = s($("mkTitle").value, 40) || "My pack";
+    var v = validatePack({ title: title, id: "mine-" + hashStr(title + lines.join("|")), entries: ents });
+    if (!v.ok) { packMsg("Write at least one fact first."); return; }
+    var r = addPack(v.pack);
+    packMsg(r.dup ? "That pack is already here." : "Added " + r.added + " facts. A pack file was saved too.");
+    try {
+      var blob = new Blob([JSON.stringify(v.pack, null, 2)], { type: "application/json" });
+      var a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+      a.download = title.replace(/[^A-Za-z0-9_\-]+/g, "_") + ".epack.json";
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    } catch (e) {}
+    renderPacks();
+  };
+  var storyBeats = [];
+  var storyAt = 0;
+  function renderTheater() {
+    var Book = window.EvelynBookCinema;
+    var host = $("storyIcons");
+    if (!host || host.childNodes.length) return;
+    var samples = [
+      { glyph: "\uD83D\uDC0B", line: "Now the LORD had prepared a great fish to swallow up Jonah." },
+      { glyph: "\uD83E\uDD69", line: "five loaves and two fish" },
+      { glyph: "\uD83C\uDFDC\uFE0F", line: "He was in the wilderness forty days." },
+      { glyph: "\uD83D\uDCDA", line: "Write the vision, and make it plain." }
+    ];
+    samples.forEach(function (s, i) {
+      var b = el("button", "kid", s.glyph);
+      b.type = "button";
+      b.setAttribute("aria-label", "Story " + (i + 1));
+      b.onclick = function () {
+        storyBeats = [{ line: s.line, icon: s.glyph }];
+        storyAt = 0;
+        showStoryLine();
+      };
+      host.appendChild(b);
+    });
+    $("storyPlay").onclick = function () { showStoryLine(); speakStory(); };
+    $("storyBack").onclick = function () { if (storyAt > 0) storyAt--; showStoryLine(); };
+    $("storyNext").onclick = function () { if (storyAt + 1 < storyBeats.length) storyAt++; showStoryLine(); };
+    $("storyFile").onchange = function () {
+      var f = this.files && this.files[0];
+      if (!f || !Book) { $("storyMsg").textContent = "The story reader is not loaded."; return; }
+      var rd = new FileReader();
+      rd.onload = function () {
+        var verses = Book.parseBook(String(rd.result || ""));
+        var ledger = new Book.EntityLedger();
+        storyBeats = Book.beatsFromVerses(verses, ledger);
+        storyAt = 0;
+        $("storyMsg").textContent = storyBeats.length + " pictures";
+        showStoryLine();
+      };
+      rd.readAsText(f);
+    };
+  }
+  function showStoryLine() {
+    var b = storyBeats[storyAt];
+    var eln = $("storyLine");
+    if (!eln) return;
+    if (!b) { eln.textContent = "Pick a picture."; return; }
+    var Book = window.EvelynBookCinema;
+    var spans = Book ? Book.karaokeSpans(b.line) : [];
+    eln.textContent = spans.map(function (w) { return w.word; }).join(" ");
+  }
+  function speakStory() {
+    var b = storyBeats[storyAt];
+    if (!b) return;
+    if (window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(b.line));
+    }
+  }
+  function renderPacks() {
+    var reg = packRegistry(), host = $("packList"); host.innerHTML = "";
+    if (!reg.length) { host.textContent = "None yet. The built-in facts are always here."; return; }
+    reg.forEach(function (p) { host.appendChild(el("div", "", "\uD83D\uDCE6 " + p.title + " \u2014 " + p.count + " facts (" + p.at + ")")); });
+  }
+
+  /* ---------- Workshop ---------- */
+  var workInit = false;
+  function initWorkshop() {
+    if (workInit) return; workInit = true;
+    var H = window.EvelynHierPaint, P = window.EvelynPbrMath, X = window.EvelynPxl1, i;
+    if (H) {
+      H.listScenes().forEach(function (n) { var o = el("option", "", n); o.value = n; $("pnScene").appendChild(o); });
+      var kl = (P && P.KELVIN) || [];
+      kl.forEach(function (k) { var o = el("option", "", k.name + " (" + k.k + "K)"); o.value = k.name; if (k.name === "Daylight") o.selected = true; $("pnKelvin").appendChild(o); });
+      $("pnGo").onclick = function () {
+        var n = Number($("pnSize").value) || 96, cv = $("pnCv"); cv.width = n; cv.height = n;
+        var t0 = (window.performance || Date).now();
+        var r = H.paintDetailed(n, n, { scene: $("pnScene").value, seed: Number($("pnSeed").value) || 0, kelvin: $("pnKelvin").value || 5500 });
+        var ctx = cv.getContext("2d"), img = ctx.createImageData(n, n); img.data.set(r.data); ctx.putImageData(img, 0, 0);
+        $("pnStat").textContent = n + "x" + n + " in " + Math.round((window.performance || Date).now() - t0) + " ms. " + JSON.stringify(r.stats || {});
+      };
+      $("pnGo").onclick();
+    } else { $("pnStat").textContent = "evelyn_hier_paint.js is not loaded."; }
+    if (X) {
+      for (i = 0; i < 8; i++) { var o = el("option", "", "class " + i); o.value = String(i); $("pxCls").appendChild(o); }
+      var pxm = new X.TinyPxl1Model();
+      var drawPx = function () {
+        var sz = pxm.shape.size, cv = $("pxCv"); cv.width = sz; cv.height = sz;
+        X.drawToCanvas(cv, pxm.generate(Number($("pxCls").value) || 0, Number($("pxSeed").value) || 0), sz, 1);
+        $("pxInfo").textContent = JSON.stringify(pxm.info());
+      };
+      $("pxGo").onclick = drawPx;
+      $("pxProc").onclick = function () { pxm = new X.TinyPxl1Model(); drawPx(); };
+      $("pxRand").onclick = function () { try { pxm.randomInit(Number($("pxSeed").value) || 1); drawPx(); } catch (e) { $("pxInfo").textContent = String(e && e.message || e); } };
+      $("pxFile").onchange = function () {
+        var f = this.files && this.files[0]; if (!f) return;
+        var rd = new FileReader();
+        rd.onload = function () { try { pxm.loadFromArrayBuffer(rd.result); drawPx(); } catch (e) { $("pxInfo").textContent = "Could not load: " + String(e && e.message || e); } };
+        rd.readAsArrayBuffer(f);
+      };
+      drawPx();
+    } else { $("pxInfo").textContent = "evelyn_pxl1.js is not loaded."; }
+    void P;
+  }
+
+  /* ---------- public hooks for other scripts ---------- */
+  window.PlayStudio = { say: say, show: show, toast: toast, currentChild: function () { return cur.id; }, library: lib, version: 1 };
+
+  /* ---------- start ---------- */
+  applySize(); applyReadClass();
+  renderProg();
+  selectKid(kidById(prefs.kid).id);
+  show("home");
+})();
+</script>
+</body>
+</html>

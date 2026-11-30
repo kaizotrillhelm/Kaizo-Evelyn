@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Interactive</title>
+  <style>
+    :root{--bg:#0f1419;--fg:#e7ecf1}
+    body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;padding:1rem;overflow-x:hidden}
+    button,input{font:inherit;margin:.25rem}
+  </style>
+</head>
+<body>
+  <main>
+    <p>Count: <span id="count">0</span></p>
+    <button id="inc" type="button">Increment</button>
+    <label>Name <input id="name" type="text"/></label>
+    <p>Hello, <span id="preview">friend</span></p>
+  </main>
+  <script>
+  (function () {
+    var n = 0;
+    var count = document.getElementById("count");
+    var inc = document.getElementById("inc");
+    var name = document.getElementById("name");
+    var preview = document.getElementById("preview");
+    inc.addEventListener("click", function () {
+      n += 1;
+      count.textContent = String(n);
+    });
+    name.addEventListener("input", function () {
+      preview.textContent = name.value || "friend";
+    });
+  })();
+  </script>
+</body>
+</html>

@@ -83,6 +83,21 @@
           res.end(m.errorBody || JSON.stringify({ error: { message: "mock failure " + m.status } }));
           return;
         }
+        if (req.url === "/metrics" || (req.url && req.url.indexOf("/metrics") === 0)) {
+          res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4" });
+          res.end(m.metricsText || [
+            "# HELP llamacpp:engine_memory_budget_applied_bytes Applied budget",
+            "# TYPE llamacpp:engine_memory_budget_applied_bytes gauge",
+            "llamacpp:engine_memory_budget_applied_bytes 10485760",
+            "llamacpp:engine_memory_budget_used_bytes 2048000",
+            "llamacpp:engine_memory_budget_high_water_bytes 4096000",
+            "llamacpp:engine_memory_expert_logical_read_bytes 1000",
+            "llamacpp:engine_memory_expert_cache_misses 3",
+            "llamacpp:engine_memory_policy_mode 2",
+            "llamacpp:engine_memory_pressure_level 1"
+          ].join("\n") + "\n");
+          return;
+        }
         if (req.url.indexOf("/slots/") === 0) {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ id_slot: 0, filename: body && body.filename, ok: true }));
@@ -1114,55 +1129,151 @@
   });
 
   /* ======================================================================
-     THE TNY3 HEADER
+     THE ROY3 HEADER
      ====================================================================== */
-  var T3 = require("../evelyn_tny3.js");
+  var T3 = require("../evelyn_roy3.js");
   function throwsWith(fn, part) { try { fn(); } catch (e) { return String(e.message).indexOf(part) >= 0; } return false; }
   var SWEET = { VOCAB: 4096, CTX: 1024, D: 384, L: 6, H: 6, HID: 1024, useRoPE: true, hasAssistantHeads: true, assistantOutputs: 8 };
 
-  test("TNY3 header: written and read back, also from a view that does not start at byte 0", function (done) {
-    var buf = T3.buildTny3Header(SWEET), h = T3.parseTny3Header(buf);
+  test("ROY3 header: written and read back, also from a view that does not start at byte 0", function (done) {
+    var buf = T3.buildRoy3Header(SWEET), h = T3.parseRoy3Header(buf);
     assertEq(buf.byteLength, 24);
     ["VOCAB", "CTX", "D", "L", "H", "HID", "useRoPE", "hasAssistantHeads", "assistantOutputs"].forEach(function (k) { assertEq(h[k], SWEET[k], k); });
     assertEq(h.HD, 64, "head width");
     var padded = new Uint8Array(40); padded.set(new Uint8Array(buf), 9);
-    assertEq(T3.parseTny3Header(new Uint8Array(padded.buffer, 9, 24)).VOCAB, 4096, "a view with an offset");
-    var plain = T3.parseTny3Header(T3.buildTny3Header({ VOCAB: 97, CTX: 128, D: 96, L: 4, H: 4, HID: 256 }));
+    assertEq(T3.parseRoy3Header(new Uint8Array(padded.buffer, 9, 24)).VOCAB, 4096, "a view with an offset");
+    var plain = T3.parseRoy3Header(T3.buildRoy3Header({ VOCAB: 97, CTX: 128, D: 96, L: 4, H: 4, HID: 256 }));
     assertEq(plain.useRoPE, false); assertEq(plain.hasAssistantHeads, false); assertEq(plain.assistantOutputs, 0);
     done();
   });
 
-  test("TNY3 header: refused when short, foreign, inconsistent, out of limits or carrying undefined flags", function (done) {
+  test("ROY3 header: refused when short, foreign, inconsistent, out of limits or carrying undefined flags", function (done) {
     var good = SWEET;
-    function with_(patch) { var s = {}, k; for (k in good) s[k] = good[k]; for (k in patch) s[k] = patch[k]; return T3.buildTny3Header(s); }
-    assert(throwsWith(function () { T3.parseTny3Header(new ArrayBuffer(10)); }, "too short"), "short");
-    assert(throwsWith(function () { T3.parseTny3Header(makeTny2(24, 2, 2, 48, 1)); }, "Not a TNY3"), "a TNY2 file is not TNY3");
-    assert(throwsWith(function () { T3.parseTny3Header(with_({ D: 385 })); }, "Invalid"), "D must divide by H");
-    assert(throwsWith(function () { T3.parseTny3Header(with_({ CTX: 8 })); }, "Invalid"), "CTX under 16");
-    assert(throwsWith(function () { T3.parseTny3Header(with_({ VOCAB: 4000000 })); }, "limits"), "a damaged vocab field");
-    assert(throwsWith(function () { T3.parseTny3Header(with_({ hasAssistantHeads: false })); }, "not the heads flag"), "outputs without the flag");
-    assert(throwsWith(function () { T3.parseTny3Header(with_({ assistantOutputs: 0 })); }, "no outputs"), "flag without outputs");
-    var raw = new Uint8Array(T3.buildTny3Header(good)); raw[20] |= 4;
-    assert(throwsWith(function () { T3.parseTny3Header(raw.buffer); }, "not defined"), "an undefined flag bit");
+    function with_(patch) { var s = {}, k; for (k in good) s[k] = good[k]; for (k in patch) s[k] = patch[k]; return T3.buildRoy3Header(s); }
+    assert(throwsWith(function () { T3.parseRoy3Header(new ArrayBuffer(10)); }, "too short"), "short");
+    assert(throwsWith(function () { T3.parseRoy3Header(makeTny2(24, 2, 2, 48, 1)); }, "Not a ROY3"), "a TNY2 file is not ROY3");
+    assert(throwsWith(function () { T3.parseRoy3Header(with_({ D: 385 })); }, "Invalid"), "D must divide by H");
+    assert(throwsWith(function () { T3.parseRoy3Header(with_({ CTX: 8 })); }, "Invalid"), "CTX under 16");
+    assert(throwsWith(function () { T3.parseRoy3Header(with_({ VOCAB: 4000000 })); }, "limits"), "a damaged vocab field");
+    assert(throwsWith(function () { T3.parseRoy3Header(with_({ hasAssistantHeads: false })); }, "not the heads flag"), "outputs without the flag");
+    assert(throwsWith(function () { T3.parseRoy3Header(with_({ assistantOutputs: 0 })); }, "no outputs"), "flag without outputs");
+    var raw = new Uint8Array(T3.buildRoy3Header(good)); raw[21] |= 0x02; /* bit 9 is a loop-count bit; without FLAG_LOOP it is not defined */
+    assert(throwsWith(function () { T3.parseRoy3Header(raw.buffer); }, "not defined"), "an undefined flag bit");
+    var gqaShort = new Uint8Array(T3.buildRoy3Header(good)); gqaShort[20] |= 0x20; /* FLAG_GQA with no extension bytes */
+    assert(throwsWith(function () { T3.parseRoy3Header(gqaShort.buffer); }, "GQA"), "GQA without its extension");
     done();
   });
 
-  test("TNY3 header: the engine of TNY2 files refuses a TNY3 file; the parameter estimate matches the sizes in the design", function (done) {
+  test("ROY3 header: trainLoops round-trip in FLAGS high byte", function (done) {
+    var h1 = T3.parseRoy3Header(T3.buildRoy3Header({ VOCAB: 256, CTX: 128, D: 32, L: 2, H: 4, HID: 64, useRoPE: true }));
+    assertEq(h1.trainLoops, 1, "default trainLoops is 1");
+    var h2 = T3.parseRoy3Header(T3.buildRoy3Header({ VOCAB: 256, CTX: 128, D: 32, L: 2, H: 4, HID: 64, useRoPE: true, trainLoops: 2 }));
+    assertEq(h2.trainLoops, 2, "looped header stores N=2");
+    assert(!!(T3.FLAG_LOOP), "FLAG_LOOP is exported");
+    done();
+  });
+
+  test("ROY3 header: the engine of TNY2 files refuses a ROY3 file; the parameter estimate matches the sizes in the design", function (done) {
     var m = new E.Tiny2Model(), refused = false;
-    try { m.loadFromArrayBuffer(T3.buildTny3Header(SWEET)); } catch (e) { refused = true; }
-    assert(refused && !m.loaded, "Tiny2Model must not load a TNY3 header");
-    var e = T3.tny3ParamEstimate(T3.parseTny3Header(T3.buildTny3Header(SWEET)));
+    try { m.loadFromArrayBuffer(T3.buildRoy3Header(SWEET)); } catch (e) { refused = true; }
+    assert(refused && !m.loaded, "Tiny2Model must not load a ROY3 header");
+    var e = T3.roy3ParamEstimate(T3.parseRoy3Header(T3.buildRoy3Header(SWEET)));
     assertEq(e.positions, 0, "rotary: no position table");
     assert(e.total > 8e6 && e.total < 20e6, "the sweet-spot shape is 8M to 20M weights, got " + e.total);
-    var big = T3.tny3ParamEstimate(T3.parseTny3Header(T3.buildTny3Header({ VOCAB: 128000, CTX: 1024, D: 256, L: 4, H: 4, HID: 768 })));
+    var big = T3.roy3ParamEstimate(T3.parseRoy3Header(T3.buildRoy3Header({ VOCAB: 128000, CTX: 1024, D: 256, L: 4, H: 4, HID: 768 })));
     assertEq(big.embedding, 32768000, "a 128,000 vocabulary at width 256 is 32.7M in the table alone");
-    var fixed = T3.tny3ParamEstimate(T3.parseTny3Header(T3.buildTny3Header({ VOCAB: 97, CTX: 128, D: 96, L: 4, H: 4, HID: 256 })));
+    var fixed = T3.roy3ParamEstimate(T3.parseRoy3Header(T3.buildRoy3Header({ VOCAB: 97, CTX: 128, D: 96, L: 4, H: 4, HID: 256 })));
     assertEq(fixed.positions, 128 * 96, "a fixed position table is CTX x D");
     done();
   });
 
+  /* ======================================================================
+     ATOMIC ENGINE: /metrics, SSE timings/TTFT, presets
+     ====================================================================== */
+  test("parseEngineMetrics: gauges and short aliases", function (done) {
+    var text = [
+      "# HELP x",
+      "llamacpp:engine_memory_budget_applied_bytes 1048576",
+      "llamacpp:engine_memory_budget_used_bytes{slot=\"0\"} 512",
+      "llamacpp:engine_memory_expert_logical_read_bytes 99",
+      "llamacpp:engine_memory_expert_cache_misses 2",
+      "not_a_gauge hello"
+    ].join("\n");
+    var m = G.parseEngineMetrics(text);
+    assertEq(m.budget_applied_bytes, 1048576);
+    assertEq(m.budget_used_bytes, 512);
+    assertEq(m.expert_logical_read_bytes, 99);
+    assertEq(m.expert_cache_misses, 2);
+    done();
+  });
+
+  test("diffEngineMetrics: before/after read, miss and peak", function (done) {
+    var before = G.parseEngineMetrics("llamacpp:engine_memory_expert_logical_read_bytes 100\nllamacpp:engine_memory_expert_cache_misses 1\nllamacpp:engine_memory_budget_high_water_bytes 1000\n");
+    var after = G.parseEngineMetrics("llamacpp:engine_memory_expert_logical_read_bytes 250\nllamacpp:engine_memory_expert_cache_misses 4\nllamacpp:engine_memory_budget_high_water_bytes 2000\nllamacpp:engine_memory_budget_applied_bytes 5000\n");
+    var d = G.diffEngineMetrics(before, after);
+    assertEq(d.expertLogicalReadBytes, 150);
+    assertEq(d.expertCacheMisses, 3);
+    assertEq(d.peakManagedBytes, 2000);
+    assertEq(d.peakManagedDelta, 1000);
+    assertEq(d.budgetAppliedBytes, 5000);
+    done();
+  });
+
+  test("driver.readEngineMetrics: GET /metrics from mock", function (done) {
+    withMock(function (m) {
+      m.metricsText = "llamacpp:engine_memory_budget_applied_bytes 777\nllamacpp:engine_memory_budget_used_bytes 111\n";
+    }, function (m, end) {
+      var cp = new G.EvelynInklingDriver({ port: m.port });
+      cp.readEngineMetrics(guard(end, function (err, gauges) {
+        assert(!err, String(err));
+        assertEq(gauges.budget_applied_bytes, 777);
+        assertEq(gauges.budget_used_bytes, 111);
+        assert(m.paths.indexOf("/metrics") >= 0, "hit /metrics");
+        end();
+      }));
+    }, done);
+  });
+
+  test("streamWithDriver: captures ttftMs and SSE timings", function (done) {
+    withMock(function (m) {
+      m.rawFrames = [
+        { choices: [{ delta: { reasoning_content: "hmm" } }] },
+        { choices: [{ delta: { content: "Hi" } }], timings: { prompt_n: 10, prompt_ms: 100, predicted_n: 2, predicted_ms: 50, cache_n: 3 } },
+        { choices: [{ finish_reason: "stop", delta: {} }], usage: { completion_tokens: 2, prompt_tokens: 10 } }
+      ];
+    }, function (m, end) {
+      var cp = new G.EvelynInklingDriver({ port: m.port });
+      cp.streamWithDriver({ messages: [{ role: "user", content: "x" }] }, guard(end, function (err, r) {
+        assert(!err, String(err));
+        assert(r.ttftMs !== null && r.ttftMs >= 0, "ttftMs set");
+        assert(r.timings && r.timings.prompt_n === 10, "timings captured");
+        assertEq(r.promptTps, 100, "10 tokens / 100 ms = 100 tok/s");
+        assertEq(r.decodeTps, 40, "2 tokens / 50 ms = 40 tok/s");
+        assertEq(r.cacheN, 3);
+        assertEq(r.predictedN, 2);
+        has(r.text, "Hi");
+        end();
+      }));
+    }, done);
+  });
+
+  test("atomic-engine and atomic-cuda presets exist with strict budget flags", function (done) {
+    var LLM = require("../evelyn_llm.js");
+    var Reg = require("../evelyn_registry.js");
+    assert(LLM.PRESETS["atomic-engine"], "atomic-engine preset");
+    assert(LLM.PRESETS["atomic-cuda"], "atomic-cuda preset");
+    assert(LLM.PRESETS["atomic-engine"].flags.indexOf("--metrics") >= 0);
+    assert(LLM.PRESETS["atomic-engine"].flags.indexOf("--cache-ram") >= 0);
+    assert(LLM.PRESETS["atomic-engine"].env.LLAMA_EXPERIMENTAL_INKLING_PROMPT_LOOKUP === "1");
+    assert(LLM.PRESETS["atomic-cuda"].flags.indexOf("--engine-vram-mib") >= 0);
+    var ink = Reg.getBackend("inkling");
+    assert(ink && ink.dspark, "dspark metadata on inkling backend");
+    assertEq(ink.dspark.file, "dspark-Inkling-2-Mini-Q8_0.gguf");
+    done();
+  });
+
   test("ES5 only and the files are clean: no arrow, let, const, template literal or control character", function (done) {
-    ["evelyn_inkling_agent.js", "evelyn_cascade.js", "evelyn_gguf_driver.js", "evelyn_tny3.js", "evelyn_inkling_codeloop.js"].forEach(function (f) {
+    ["evelyn_inkling_agent.js", "evelyn_cascade.js", "evelyn_gguf_driver.js", "evelyn_roy3.js", "evelyn_inkling_codeloop.js", "evelyn_memory_budget.js"].forEach(function (f) {
       var src = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
       var arrow = new RegExp("=" + ">"), lc = /(^|[\s;(])(let|const)\s+[A-Za-z_$]/m;
       assert(!arrow.test(src), f + ": arrow function");

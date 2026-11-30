@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Canvas Anim</title>
+  <style>
+    body{margin:0;background:#101820;color:#eef;font-family:system-ui,sans-serif;padding:1rem;overflow-x:hidden}
+    canvas{display:block;background:#182230;border-radius:8px;max-width:100%}
+    .row{display:flex;gap:.75rem;align-items:center;margin-top:.75rem;flex-wrap:wrap}
+  </style>
+</head>
+<body>
+  <h1>Orbit</h1>
+  <canvas id="c" width="480" height="240"></canvas>
+  <div class="row">
+    <button id="playPause" type="button">Pause</button>
+    <label>Speed <input id="speed" type="range" min="0.2" max="3" step="0.1" value="1"/></label>
+  </div>
+  <script>
+  (function () {
+    var canvas = document.getElementById("c");
+    var ctx = canvas.getContext("2d");
+    var playing = true;
+    var speed = 1;
+    var t0 = performance.now();
+    var btn = document.getElementById("playPause");
+    var spd = document.getElementById("speed");
+    btn.addEventListener("click", function () {
+      playing = !playing;
+      btn.textContent = playing ? "Pause" : "Play";
+      if (playing) t0 = performance.now() - (window.__t || 0) * 1000;
+    });
+    spd.addEventListener("input", function () { speed = Number(spd.value) || 1; });
+    function frame(now) {
+      var t = playing ? ((now - t0) / 1000) * speed : (window.__t || 0);
+      window.__t = t;
+      ctx.fillStyle = "#182230";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      var x = 240 + Math.cos(t * 2) * 100;
+      var y = 120 + Math.sin(t * 2) * 60;
+      ctx.beginPath();
+      ctx.arc(x, y, 18, 0, Math.PI * 2);
+      ctx.fillStyle = "#5b9fd4";
+      ctx.fill();
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>

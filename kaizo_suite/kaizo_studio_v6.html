@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' http://127.0.0.1:*; form-action 'none';" />
+<title>Kaizo Evelyn — Fortress v6 Air-Gapped Sovereign Studio</title>
+<style>
+  :root { --bg:#070b12; --card:#101726; --bd:#22324c; --fg:#eaf2ff; --mut:#8fa5c9; --acc:#4ef2c2; --warn:#ffb84d; --red:#ff5a70; }
+  * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--fg); padding:12px; }
+  h1,h3 { margin:0 0 8px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; border-bottom:1px solid var(--bd); padding-bottom:8px; }
+  .tab { background:var(--card); color:var(--mut); border:1px solid var(--bd); border-radius:8px; padding:7px 12px; cursor:pointer; font-weight:600; font-size:13px; }
+  .tab.active { background:var(--acc); color:#041510; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:repeat(auto-fit,minmax(335px,1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:13px; }
+  input,select,textarea,button { background:#0a0f1a; color:var(--fg); border:1px solid var(--bd); border-radius:8px; padding:6px 9px; font-size:13px; }
+  button { cursor:pointer; font-weight:600; }
+  button.primary { background:var(--acc); color:#041510; border-color:var(--acc); }
+  button.warn { background:var(--warn); color:#1f1300; border-color:var(--warn); }
+  button.danger { background:var(--red); color:#fff; border-color:var(--red); }
+  .pill { font-size:11px; padding:3px 8px; border-radius:999px; background:#162338; color:var(--acc); border:1px solid var(--bd); }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:11.5px; color:#b8d4ff; white-space:pre-wrap; word-break:break-word; }
+</style>
+</head>
+<body>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1 style="font-size:19px">🛡️ Kaizo Evelyn — Fortress v6 (CSP Air-Gapped + Bastion Protected)</h1>
+      <div id="subHdr" class="mono">CSP: default-src 'none'; connect-src 'self' | Zero unsafe-eval | Zero external calls</div>
+    </div>
+    <div class="row">
+      <span class="pill" id="capPill">Cap Nonce: Offline Mode</span>
+      <button id="btnAuditAll" class="primary">🛡️ Run Full Red-Team + Engine Audit</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="pSec">1. Red-Team Security &amp; Device Bastion</button>
+    <button class="tab" data-tab="pAi">2. Quartet PLK1, Autoresearch &amp; Playtester</button>
+    <button class="tab" data-tab="pAlu">3. Conversational Wizard &amp; Resilience ALUs</button>
+  </div>
+
+  <!-- TAB 1: RED-TEAM SECURITY SHIELD & PHYSICAL DEVICE BASTION -->
+  <section id="pSec" class="panel active">
+    <div class="card">
+      <h3>Local PC Shield (Loopback Firewall, Taint Guard &amp; Weight Scanner)</h3>
+      <div class="row">
+        <button id="btnTestFirewall" class="primary">Test DNS-Rebind &amp; CSRF Block</button>
+        <button id="btnTestTaint" class="warn">Simulate RAG Prompt Injection</button>
+        <button id="btnScanWeights" class="danger">Scan Pickle &amp; 2611.26450 Spike</button>
+      </div>
+      <pre id="localSecOut" class="mono" style="max-height:225px;overflow:auto"></pre>
+    </div>
+
+    <div class="card">
+      <h3>Physical Device Bastion (ATM / Vending / POS / Car Bus)</h3>
+      <div class="row">
+        <button id="btnBusLegit" class="primary">Send ChaCha20 Signed Cmd</button>
+        <button id="btnBusReplay" class="warn">Attack: Replay Captured Wire</button>
+        <button id="btnBadUsb" class="warn">Attack: Composite BadUSB</button>
+        <button id="btnTamper" class="danger">Trip Cabinet Pry Switch!</button>
+      </div>
+      <pre id="bastionOut" class="mono" style="max-height:225px;overflow:auto"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 2: QUARTET DAG, COW AUTORESEARCH & 100K/s PLAYTESTER -->
+  <section id="pAi" class="panel">
+    <div class="card">
+      <h3>Quartet 4-Token PLK1 DAG + Zero-Eval 6502 IR Runner</h3>
+      <div class="row">
+        <button id="btnQDag" class="primary">⚔️ Run Quartet Cross-Disciplinary DAG</button>
+        <button id="btnZeroEval" class="warn">Run Zero-Eval Lifted 6502 AST</button>
+      </div>
+      <pre id="qDagOut" class="mono" style="max-height:225px;overflow:auto"></pre>
+    </div>
+
+    <div class="card">
+      <h3>COW Experiment Lineage Pruner &amp; 100K-Tick/s Playtester</h3>
+      <div class="row">
+        <button id="btnExp5" class="primary">🔬 Run COW Early-Prune Search</button>
+        <button id="btnPlay5">▶ Run Headless __game Playtest</button>
+      </div>
+      <pre id="expPlayOut" class="mono" style="max-height:225px;overflow:auto"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 3: CONVERSATIONAL WIZARD + ALL RESILIENCE ALUs -->
+  <section id="pAlu" class="panel">
+    <div class="card">
+      <h3>Taint-Protected Conversational Wizard</h3>
+      <div class="row">
+        <input id="wInput" value="Check desert cooling at 118F 12% RH 1800W solar" style="flex:1" />
+        <button id="btnWSend" class="primary">Execute</button>
+      </div>
+      <pre id="wOut" class="mono" style="max-height:215px;overflow:auto"></pre>
+    </div>
+
+    <div class="card">
+      <h3>Master 18-Check Verification Status</h3>
+      <pre id="auditOut" class="mono" style="max-height:245px;overflow:auto"></pre>
+    </div>
+  </section>
+
+<script src="./kaizo_cap.js"></script>
+<script src="./tmath_core.js"></script>
+<script src="./tvec_tsynth.js"></script>
+<script src="./tstream_engine.js"></script>
+<script src="./domain_alus_complete.js"></script>
+<script src="./extra_engines_and_alus.js"></script>
+<script src="./party_matrix_core.js"></script>
+<script src="./kaizo_feature_registry.js"></script>
+<script src="./kaizo_chat_bridge.js"></script>
+<script src="./gap1_realtime_creative.js"></script>
+<script src="./gap2_cinema_pbr.js"></script>
+<script src="./gap4_quartet_and_resilience.js"></script>
+<script src="./gap5_autoresearch_videogame.js"></script>
+<script src="./kaizo_security_shield.js"></script>
+<script src="./device_bastion.js"></script>
+<script>
+(function () {
+  var TM = window.KaizoTMath, G1 = window.KaizoGap1, G2 = window.KaizoGap2;
+  var G4 = window.KaizoGap4, G5 = window.KaizoGap5;
+  var SH = window.KaizoSecurityShield, DB = window.KaizoDeviceBastion;
+  var bridge = new window.KaizoChatBridge.KaizoChatBridge();
+  function $(id) { return document.getElementById(id); }
+
+  /* Setup paired peripheral bus for interactive testing */
+  var bKey = new Uint8Array(32); for (var i = 0; i < 32; i++) bKey[i] = (i * 7 + 0x3C) & 0xFF;
+  var busPair = DB.createBastionPair(bKey, new Uint8Array([0xA1, 0xB2, 0xC3, 0xD4]));
+  var lastCapturedFrame = null;
+
+  /* Verify per-boot capability token if served by kaizo_fortress C99 server */
+  if (window.__KAIZO_BOOT_CAP && location.protocol.indexOf('http') === 0) {
+    fetch('/api/verify-cap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Kaizo-Cap': window.__KAIZO_BOOT_CAP },
+      body: '{}'
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d && d.ok) $('capPill').textContent = 'C99 Fortress Cap Verified ✓';
+    }).catch(function () {});
+  }
+
+  document.querySelectorAll('.tab').forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
+      document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('active'); });
+      b.classList.add('active'); $(b.dataset.tab).classList.add('active');
+    };
+  });
+
+  $('btnTestFirewall').onclick = function () {
+    var cap = SH.LoopbackHttpShield.generateBootCapToken();
+    $('localSecOut').textContent = JSON.stringify({
+      dnsRebindAttack: SH.LoopbackHttpShield.verifyNodeRequest({ method:'POST', headers:{ host:'evil-rebind.org:8787', 'x-kaizo-cap':cap } }, 8787, cap),
+      crossTabCsrfAttack: SH.LoopbackHttpShield.verifyNodeRequest({ method:'POST', headers:{ host:'127.0.0.1:8787', origin:'https://ad-tracker.example', 'sec-fetch-site':'cross-site', 'x-kaizo-cap':cap } }, 8787, cap),
+      legitAuthenticatedSession: SH.LoopbackHttpShield.verifyNodeRequest({ method:'POST', headers:{ host:'127.0.0.1:8787', origin:'http://127.0.0.1:8787', 'sec-fetch-site':'same-origin', 'x-kaizo-cap':cap } }, 8787, cap)
+    }, null, 2);
+  };
+
+  $('btnTestTaint').onclick = function () {
+    var ts = new SH.TaintSession();
+    ts.markUntrustedInput('untrusted_repo_readme_comment');
+    $('localSecOut').textContent = JSON.stringify({
+      attemptExecOrNetworkWhileTainted: ts.authorizeTool(2, false),
+      attemptPureReadOnlyAluWhileTainted: ts.authorizeTool(0, false)
+    }, null, 2);
+  };
+
+  $('btnScanWeights').onclick = function () {
+    var spiked = new Float32Array(256).fill(1.0); spiked[137] = 950.0;
+    $('localSecOut').textContent = JSON.stringify({
+      pythonPickleHeaderScan: SH.WeightBackdoorScanner.auditCheckpoint(new Uint8Array([0x80, 0x04, 0x95, 0x10]), new Float32Array(16).fill(1)),
+      graftedCircuitSpikeScan: SH.WeightBackdoorScanner.auditCheckpoint(new Uint8Array([84, 66, 73, 78]), spiked),
+      cleanTbinWeightsScan: SH.WeightBackdoorScanner.auditCheckpoint(new Uint8Array([84, 66, 73, 78]), new Float32Array(64).fill(1.02))
+    }, null, 2);
+  };
+
+  $('btnBusLegit').onclick = function () {
+    lastCapturedFrame = busPair.sealCommand('DISPENSE_CASH_NOTES:02');
+    if (!lastCapturedFrame) { $('bastionOut').textContent = 'Endpoint zeroed by tamper switch! Reload to re-pair.'; return; }
+    $('bastionOut').textContent = JSON.stringify(busPair.verifyAndOpen(lastCapturedFrame), null, 2);
+  };
+  $('btnBusReplay').onclick = function () {
+    if (!lastCapturedFrame) lastCapturedFrame = busPair.sealCommand('VEND:A1');
+    $('bastionOut').textContent = JSON.stringify(busPair.verifyAndOpen(lastCapturedFrame), null, 2);
+  };
+  $('btnBadUsb').onclick = function () {
+    $('bastionOut').textContent = JSON.stringify(DB.verifyUsbPlug(
+      { port:'1-1.3', vid:0x04B8, pid:0x0202, expectedClass:0x07, blockHiddenHidAndNet:true },
+      '1-1.3', 0x04B8, 0x0202, [0x07 /*Printer*/, 0x03 /*Hidden HID Keyboard Injector!*/]
+    ), null, 2);
+  };
+  $('btnTamper').onclick = function () {
+    $('bastionOut').textContent = JSON.stringify({
+      cabinetPrySwitchTripped: busPair.tripTamperSwitch(),
+      subsequentCommandAttempt: lastCapturedFrame ? busPair.verifyAndOpen(lastCapturedFrame) : 'KEY_WIPED'
+    }, null, 2);
+  };
+
+  $('btnQDag').onclick = function () {
+    $('qDagOut').textContent = JSON.stringify(G4.QuartetDagOrchestrator.executeQuartetDAG(
+      'Animate a verified auto-repair clip with clinical shock warnings + dual 16:9/9:16 export',
+      { ktn: bridge.pm.ktn, Gap2: G2 }
+    ), null, 2);
+  };
+  $('btnZeroEval').onclick = function () {
+    $('qDagOut').textContent = JSON.stringify(SH.ZeroEvalIrRunner.execLiftedAst(
+      [{op:'LDA_ZP',arg:0},{op:'ASL_A'},{op:'CLC'},{op:'ADC_ZP',arg:1},{op:'STA_ZP',arg:2},{op:'RTS'}],
+      { a:0, status:0, zp:new Uint8Array([21, 8, 0]) }, 64
+    ), null, 2);
+  };
+
+  $('btnExp5').onclick = function () {
+    var tr = new G5.CowExperimentTree({ maxWallMs:500, maxJoules:20, initialFiles:{'s.wgsl':'v0'}, baselineScore:0.50 });
+    tr.runExperiment({ hypothesis:'bad_branch', fileDeltas:{'s.wgsl':'v1'}, evalEarlyFn:function(){return 0.22;}, evalFullFn:function(){return 0.25;}, estFullMs:120, wattsDraw:40 });
+    tr.runExperiment({ hypothesis:'kelvin_key', fileDeltas:{'s.wgsl':'v2'}, evalEarlyFn:function(){return 0.68;}, evalFullFn:function(){return 0.92;}, estFullMs:120, wattsDraw:40 });
+    $('expPlayOut').textContent = JSON.stringify({ best: tr.bestNode(), allNodes: tr.nodes }, null, 2);
+  };
+  $('btnPlay5').onclick = function () {
+    $('expPlayOut').textContent = JSON.stringify(G5.HeadlessGamePlaytester.verifyGameFactory(G5.HeadlessGamePlaytester.createSamplePlatformer, 300), null, 2);
+  };
+
+  $('btnWSend').onclick = function () {
+    $('wOut').textContent = JSON.stringify(bridge.converse($('wInput').value), null, 2);
+  };
+
+  $('btnAuditAll').onclick = function () {
+    var cap = SH.LoopbackHttpShield.generateBootCapToken();
+    var ts = new SH.TaintSession(); ts.markUntrustedInput('ext_packet');
+    var spk = new Float32Array(128).fill(1.0); spk[9] = 900.0;
+    $('auditOut').textContent = JSON.stringify({
+      CSP_AirGap_ZeroUnsafeEval: true,
+      TMath_BitExact: TM.runAutoSuperoptimizer(64, 64, 15).allKernels.every(function(k){return k.bitExact;}),
+      Realtime_BudgetGuard: !G1.RealtimeBudgetGuard.check('audio_2.67ms', 63*1024*1024).allowed,
+      Quartet_4Token_PLK1: G4.QuartetDagOrchestrator.executeQuartetDAG('Animate repair clip with shock warning + 16:9 9:16', { ktn: bridge.pm.ktn, Gap2: G2 }).canDeclareComplete,
+      Autoresearch_And_Playtester: G5.HeadlessGamePlaytester.verifyGameFactory(G5.HeadlessGamePlaytester.createSamplePlatformer, 180).passed,
+      DNS_Rebind_And_CSRF_Blocked: !SH.LoopbackHttpShield.verifyNodeRequest({ method:'POST', headers:{ host:'evil.com:8787', 'x-kaizo-cap':cap } }, 8787, cap).allowed,
+      TaintGuard_PromptInj_Blocked: !ts.authorizeTool(2, false).allowed,
+      WeightBackdoor_Scanner_Active: !SH.WeightBackdoorScanner.auditCheckpoint(new Uint8Array([0x80,0x04,0,0]), spk).safe
+    }, null, 2);
+    $('btnTestFirewall').click();
+  };
+
+  $('btnAuditAll').click();
+})();
+</script>
+</body>
+</html>

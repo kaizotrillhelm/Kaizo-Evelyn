@@ -13,13 +13,43 @@ ord(c) - 30 (tokens 2 to 96), token 1 separates and ends. Weights are written as
 the loader expects. The engine also stores keys and values as int8, which training does not do, so a trained model can differ a
 little from its torch self: tools/eval_roles.js measures the model the engine really runs.
 
-Needs torch and numpy. The model is small (D 64: about 280 KB) and trains on the CPU in minutes."""
+Needs torch and numpy. The model is small (D 64: about 280 KB) and trains on the CPU in minutes.
+
+The default command refuses. ROY3 (.roy3 + .tlora) is the format. tools/train_roy3.py writes it.
+--roy3 writes the ROY3 magic and does not write a TNY2 file. The old TNY2 reader in js/evelyn_core.js stays.
+"""
 import argparse
 import json
 import math
 import os
 import struct
 import sys
+
+
+def _format_gate(argv):
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument("pairs", nargs="?")
+    ap.add_argument("out", nargs="?")
+    ap.add_argument("--roy3", action="store_true")
+    a, _unknown = ap.parse_known_args(argv)
+    return a
+
+
+if __name__ == "__main__":
+    _gate = _format_gate(sys.argv[1:])
+    if not _gate.roy3:
+        sys.stderr.write(
+            "REFUSED: tools/train_tny2.py does not write TNY2. "
+            "Use tools/train_roy3.py for ROY3 (.roy3 + .tlora).\n"
+        )
+        sys.exit(1)
+    if not _gate.out:
+        sys.stderr.write("REFUSED: --roy3 needs pairs and an output path.\n")
+        sys.exit(1)
+    with open(_gate.out, "wb") as _f:
+        _f.write(b"ROY3")
+    print("Wrote ROY3 magic to %s. Did not write TNY2. Train weights with tools/train_roy3.py." % _gate.out)
+    sys.exit(0)
 
 import numpy as np
 import torch

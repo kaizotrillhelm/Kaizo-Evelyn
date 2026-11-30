@@ -9,6 +9,8 @@ var Reg = require(path.join(JS, "evelyn_registry.js"));
 var Skills = require(path.join(JS, "evelyn_skills.js"));
 var Caldera = require(path.join(JS, "skill_caldera_graphics.js"));
 var VC = require(path.join(JS, "evelyn_visual_craft.js"));
+var Paper = require(path.join(JS, "evelyn_papercraft.js"));
+var Cart = require(path.join(JS, "evelyn_cartridges.js"));
 var CodeLoop = require(path.join(JS, "evelyn_inkling_codeloop.js"));
 var maker = require(path.join(JS, "..", "tools", "make_test_model.js"));
 
@@ -74,10 +76,15 @@ test("registry: loads, caches, checks CRC32 and size", function () {
   threw = false;
   try { tiny.getModel("tutor", "x"); } catch (e2) { threw = /exceeds/.test(e2.message); }
   assert(threw, "a bin over the tier limit must throw");
-  var fmt = reg("standard", [{ id: "tny3", role: "tutor", backend: "inkling", file: "tutor.bin", format: "TNY3", minTier: "potato", priority: 50 }]);
+  /* ROY3 loads since 2026-11-23 (js/test/evelyn_phase2_tests.js loads a real one); here a TNY2 file that a manifest calls ROY3 is refused, and an unknown format is */
+  var fmt = reg("standard", [{ id: "roy3", role: "tutor", backend: "inkling", file: "tutor.bin", format: "ROY3", minTier: "potato", priority: 50 }]);
   threw = false;
-  try { fmt.getModel("tutor", "inkling"); } catch (e3) { threw = /not supported/.test(e3.message); }
-  assert(threw, "TNY3 is not loadable yet");
+  try { fmt.getModel("tutor", "inkling"); } catch (e3) { threw = /declared ROY3/.test(e3.message); }
+  assert(threw, "a TNY2 file declared as ROY3 is refused");
+  var fmt2 = reg("standard", [{ id: "tny9", role: "tutor", backend: "inkling", file: "tutor.bin", format: "TNY9", minTier: "potato", priority: 50 }]);
+  threw = false;
+  try { fmt2.getModel("tutor", "inkling"); } catch (e4) { threw = /declared TNY9/.test(e4.message); }
+  assert(threw, "an unknown format is refused");
 });
 
 test("registry: the potato tier installs the integer math", function () {
@@ -220,7 +227,72 @@ test("visual check ignores a BackSide sky dome when framing", function () {
 test("craft notes and system prompt contain no backticks", function () {
   var all = VC.VISUAL_SYSTEM + JSON.stringify(VC.THREE_VISUAL_CRAFT_NOTES) + JSON.stringify(Caldera.CALDERA_GRAPHICS_SKILL);
   assert(all.indexOf(String.fromCharCode(96)) < 0, "no backtick in the shipped text");
-  assertEq(VC.THREE_VISUAL_CRAFT_NOTES.length, 2);
+  assertEq(VC.THREE_VISUAL_CRAFT_NOTES.length, 4, "core lighting, space, outdoor, studio");
+});
+
+test("method notes cover projection, garments, and multi-cam sync", function () {
+  assertEq(VC.THREE_METHOD_NOTES.length, 3);
+  var blob = JSON.stringify(VC.THREE_METHOD_NOTES);
+  assert(/project/i.test(blob) && /garment/i.test(blob) && /frame_seq_no/.test(blob));
+  assertEq(VC.allCraftNotes().length, 7);
+  assert(blob.indexOf(String.fromCharCode(96)) < 0, "no backtick in method notes");
+});
+
+test("papercraft domain, skill, and verifyPaperCode", function () {
+  assert(Cart.DOMAINS.papercraft && Cart.DOMAINS.papercraft.records.length >= 3);
+  var bad = Paper.verifyPaperCode("function buildScene(THREE){ return { update: function(){ return Date.now(); } }; }");
+  assert(!bad.ok && bad.errors.length >= 2, "catches wall-clock and missing paper material");
+  var goodSrc =
+    "function buildScene(THREE){\n" +
+    "  var mat = new THREE.MeshStandardMaterial({ roughness: 0.95 });\n" +
+    "  return { scene: {}, camera: {}, cameraVertical: {}, update: function(t){ return Math.sin(t); } };\n" +
+    "}";
+  var good = Paper.verifyPaperCode(goodSrc);
+  assert(good.ok, good.errors.join("; "));
+  var deck = new Cart.CartridgeDeck();
+  var sw = deck.switchTo("papercraft", "adults");
+  assertEq(sw.domain, "papercraft");
+  assert(typeof sw.verifier === "function");
+  assert(sw.verifier(goodSrc).ok, "deck verifier accepts good paper scene");
+  var reg = new Skills.SkillRegistry();
+  reg.register(Paper.PAPERCRAFT_SKILL);
+  var pkt = reg.prepare("make a papercraft harbour diorama that folds up", { topK: 3 });
+  assert(pkt.activeSkills.indexOf("papercraft-diorama") >= 0);
+  assert(pkt.excerpts.length >= 1);
+});
+
+test("graphics loop opts raise repairs and stall on repeated errors", function (done) {
+  assert(CodeLoop.isGraphicsTask("build a three.js papercraft scene"));
+  assert(!CodeLoop.isGraphicsTask("sort an array of numbers"));
+  var opts = CodeLoop.graphicsLoopOpts({ maxRepairs: undefined });
+  assertEq(opts.maxRepairs, CodeLoop.GRAPHICS_MAX_REPAIRS);
+  assert(opts.stallOnRepeat);
+  var replies = 0;
+  var client = {
+    maxTokens: 100,
+    lastUsage: { completion_tokens: 10 },
+    chat: function (messages, effort, cb) {
+      replies++;
+      var code = "```js\nfunction buildScene(){ /* BAD */ }\n```";
+      setTimeout(function () { cb(null, code); }, 0);
+    }
+  };
+  var loop = new CodeLoop.EvelynCodeLoop(CodeLoop.graphicsLoopOpts({
+    store: null,
+    client: client,
+    marker: "buildScene",
+    verify: function () { return { ok: false, errors: ["no light in the scene"] }; }
+  }));
+  loop.run("Build a three.js scene with a light", function (err, r) {
+    try {
+      assert(!err);
+      assertEq(r.ok, false);
+      assert(r.stalled, "same errors twice should stall");
+      assertEq(r.calls, 2, "stall after the second identical failure");
+      assert(r.graphics);
+      done();
+    } catch (e) { done(e); }
+  });
 });
 
 var passed = 0, failed = 0, idx = 0;

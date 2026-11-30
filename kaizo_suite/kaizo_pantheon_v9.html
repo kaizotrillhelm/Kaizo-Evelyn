@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' http://127.0.0.1:*; form-action 'none';" />
+<title>Kaizo Evelyn — Pantheon v9 Crossbar, Epistemic X-Ray &amp; Print Studio</title>
+<style>
+  :root { --bg:#070b12; --card:#101827; --bd:#23344f; --fg:#eef4ff; --mut:#91a8cd; --acc:#4ef2c2; --warn:#ffb84d; --red:#ff5a70; }
+  * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--fg); padding:13px; }
+  h1,h3 { margin:0 0 8px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(345px,1fr)); gap:12px; margin-top:10px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:14px; }
+  select,input,button { background:#0a0f1a; color:var(--fg); border:1px solid var(--bd); border-radius:8px; padding:7px 10px; font-size:13px; }
+  button { cursor:pointer; font-weight:600; }
+  button.primary { background:var(--acc); color:#041510; border-color:var(--acc); }
+  button.warn { background:var(--warn); color:#1f1300; border-color:var(--warn); }
+  .pill { font-size:11px; padding:3px 9px; border-radius:999px; background:#16243a; color:var(--acc); border:1px solid var(--bd); }
+  .xray-span { padding:8px; border-radius:8px; margin:6px 0; border-left:4px solid var(--acc); background:#0b111d; }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:11.5px; color:#b8d4ff; white-space:pre-wrap; word-break:break-word; }
+</style>
+</head>
+<body>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1 style="font-size:19px">⚡ Pantheon v9 — Coupled Multi-Model Crossbar, Epistemic X-Ray &amp; Offline Print Studio</h1>
+      <div class="mono">Simultaneous 95MB Micro-Experts Talking Mid-Loop (Beats 980MB Monolith) | COLOR_0 .shelf Vault | 99% Flash-Wear Saver</div>
+    </div>
+    <span class="pill" id="flashPill">Flash Wear Saved: 99.00%</span>
+  </div>
+
+  <div class="grid">
+    <!-- 1. COUPLED 3-LOOP LATERAL CROSS-TALK SWARM -->
+    <div class="card">
+      <h3>1. Simultaneous Multi-Model Crossbar (Loops 1 → 2 → 3)</h3>
+      <div class="row">
+        <label class="mono"><input id="chkTaint" type="checkbox" checked /> Aegis Taint-Clamp Active</label>
+        <button id="btnRunCrossbar" class="primary">⚔️ Fire 4-Model Simultaneous Cross-Talk</button>
+      </div>
+      <pre id="crossOut" class="mono" style="max-height:230px;overflow:auto"></pre>
+    </div>
+
+    <!-- 2. GLASS-BOX EPISTEMIC X-RAY (.SHELF COLOR_0 + SALLY / TATERTOT) -->
+    <div class="card">
+      <h3>2. Glass-Box Epistemic X-Ray (.shelf Provenance Inspector)</h3>
+      <div class="row">
+        <select id="shelfTopic" style="flex:1">
+          <option value="dot_tire_age">Tire Shop: DOT Age Dry-Rot Rule</option>
+          <option value="pizza_ferment">Pizza Parlor: Cold-Ferment Yeast</option>
+          <option value="adas_windshield">Auto Glass Van: ADAS Camera Rule</option>
+          <option value="haccp_cooling">Restaurant: HACCP 2-Stage Cooling</option>
+          <option value="laundry_flue">Laundromat: Dryer Flue Gas/Fire</option>
+          <option value="unknown_topic">Test Unverified Topic (Abstention!)</option>
+        </select>
+        <label class="mono"><input id="chkPlain" type="checkbox" /> TaTerToT 3rd-Grade</label>
+        <button id="btnXray" class="primary">🔍 X-Ray</button>
+      </div>
+      <div id="xrayHost"></div>
+    </div>
+
+    <!-- 3. PRINTABLE 80MM MAIN-STREET RECEIPT & STUDENT PAPER WORKSHEET -->
+    <div class="card">
+      <h3>3. Zero-Battery Printable Paper Artifacts (SVG / Thermal 80mm)</h3>
+      <div class="row">
+        <button id="btnPrintReceipt" class="primary">🧾 Tire/Pizza Neighbor-Perk Receipt</button>
+        <button id="btnPrintSheet" class="warn">📝 Socratic Student Math Sheet</button>
+        <button id="btnDlPaper">Download SVG</button>
+      </div>
+      <div id="paperBox" style="margin-top:8px;overflow:auto;max-height:235px"></div>
+    </div>
+
+    <!-- 4. eMMC / SD-CARD MULTI-YEAR FLASH-WEAR GUARD -->
+    <div class="card">
+      <h3>4. Multi-Year Blackout Flash-Wear &amp; Autophagy Guard</h3>
+      <div class="row">
+        <button id="btnSimWrites" class="primary">Simulate 250 Chat/Ledger Turns</button>
+      </div>
+      <pre id="wearOut" class="mono" style="max-height:225px;overflow:auto"></pre>
+    </div>
+  </div>
+
+<script src="./pantheon12_mainstreet_swarm.js"></script>
+<script src="./swarm_crossbar_and_shelf.js"></script>
+<script>
+(function () {
+  var V9 = window.KaizoSwarmV9;
+  var shelf = new V9.CivilizationShelfVault();
+  var journal = new V9.FlashWearSafeJournal(600000, 100);
+  var currentPaperSvg = '';
+  function $(id) { return document.getElementById(id); }
+
+  function mountSafeSvg(box, svgStr) {
+    box.textContent = '';
+    var doc = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
+    var el = doc.documentElement;
+    if (el && el.nodeName.toLowerCase() === 'svg') box.appendChild(document.importNode(el, true));
+  }
+
+  $('btnRunCrossbar').onclick = function () {
+    var res = V9.CoupledSwarmCrossbar.runDeliberation([
+      { core: 'Phillips++', subExpert: 'sys_arch_95m', mb: 95, chip: 'gpu:0', authority0to1: 0.85 },
+      { core: 'Walker',     subExpert: 'bin_cfg_95m',  mb: 95, chip: 'gpu:1', authority0to1: 0.88 },
+      { core: 'Sally',      subExpert: 'prosody_95m',  mb: 95, chip: 'cpu',   authority0to1: 0.62 },
+      { core: 'Aegis',      subExpert: 'warden_20m',   mb: 20, chip: 'cpu_l3',authority0to1: 1.00, vetoTaint: $('chkTaint').checked }
+    ]);
+    $('crossOut').textContent = JSON.stringify(res, null, 2);
+  };
+
+  $('btnXray').onclick = function () {
+    var xr = shelf.composeXRayAnswer($('shelfTopic').value, $('chkPlain').checked);
+    var host = $('xrayHost'); host.textContent = '';
+    xr.spans.forEach(function (sp) {
+      var div = document.createElement('div'); div.className = 'xray-span';
+      div.style.borderLeftColor = sp.color.indexOf('COLOR_0') === 0 ? '#4ef2c2' : '#ffb84d';
+      var meta = document.createElement('div'); meta.className = 'mono';
+      meta.textContent = '[' + sp.core + ' | ' + sp.color + ' | conf=' + sp.confidence + (sp.cite ? ' | ' + sp.cite : '') + ']';
+      var txt = document.createElement('div'); txt.style.marginTop = '4px'; txt.textContent = sp.text;
+      div.appendChild(meta); div.appendChild(txt); host.appendChild(div);
+    });
+  };
+
+  $('btnPrintReceipt').onclick = function () {
+    currentPaperSvg = V9.PrintablePaperArtifacts.build80mmShopReceiptSVG(
+      'MAIN ST TIRE & AUTO', '4x 225/65R17 Mount + 50mi Retorque', '$548.00',
+      'Show within 60m at Brick-Oven Pizza for $2 OFF!', shelf.shelfCrcHex
+    );
+    mountSafeSvg($('paperBox'), currentPaperSvg);
+  };
+
+  $('btnPrintSheet').onclick = function () {
+    currentPaperSvg = V9.PrintablePaperArtifacts.buildStudentWorksheetSVG(
+      'Maya', 'Common Denominator Fractions (Root Prerequisite Gap)',
+      ['1)  1/2 + 3/8  =  ________', '2)  5/6 - 1/3  =  ________', '3)  3/4 + 2/5  =  ________']
+    );
+    mountSafeSvg($('paperBox'), currentPaperSvg);
+  };
+
+  $('btnDlPaper').onclick = function () {
+    if (!currentPaperSvg) $('btnPrintReceipt').click();
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([currentPaperSvg], { type: 'image/svg+xml' }));
+    a.download = 'offline_printable_artifact.svg'; a.click();
+  };
+
+  $('btnSimWrites').onclick = function () {
+    var lastFlush = null;
+    for (var i = 0; i < 250; i++) {
+      var r = journal.appendInRam({ seq: i }, Date.now() + i * 50);
+      if (r.flushedPhysical) lastFlush = r;
+    }
+    if (!lastFlush) lastFlush = journal.flushToFlash(Date.now());
+    $('flashPill').textContent = 'Flash Wear Saved: ' + lastFlush.flashWearSavedPct + '%';
+    $('wearOut').textContent = JSON.stringify({
+      logicalTurnsRecordedInRam: journal.totalLogicalWrites,
+      physicalNandFlashWrites: journal.physicalFlashWrites,
+      eMmcWearReductionPct: lastFlush.flashWearSavedPct,
+      antiAutophagyRule: 'COLOR_1 AI drafts strictly isolated from COLOR_0 .shelf truth'
+    }, null, 2);
+  };
+
+  $('btnRunCrossbar').click(); $('btnXray').click(); $('btnPrintReceipt').click(); $('btnSimWrites').click();
+})();
+</script>
+</body>
+</html>

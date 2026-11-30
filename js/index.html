@@ -16,6 +16,19 @@
   textarea { width: 100%; box-sizing: border-box; height: 110px; background: #0c1014; color: #ffd580; border: 1px solid #394656; font-family: monospace; padding: 8px; }
   .small { font-size: 12px; color: #8b949e; }
   #askInput, #advInput { width: 60%; }
+  ul.idx-tree, ul.idx-tree ul { list-style: none; margin: 0; padding-left: 0; }
+  ul.idx-tree ul { margin-left: 10px; padding-left: 12px; border-left: 1px dashed #394656; }
+  li.idx-node { position: relative; margin: 3px 0; }
+  ul.idx-tree ul > li.idx-node::before { content: ""; position: absolute; left: -12px; top: 11px; width: 10px; border-top: 1px dashed #394656; }
+  .idx-tree-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; cursor: pointer; border: 1px solid transparent; }
+  .idx-tree-row:hover { background: #1b2430; border-color: #394656; }
+  .idx-tree-row.sel { background: #143326; border-color: #58d68d; }
+  .idx-pill { font-size: 11px; padding: 1px 5px; border: 1px solid #394656; background: #18212b; color: #9ecbff; margin-left: 4px; }
+  .idx-pill.ok { background: #133524; border-color: #2ea043; color: #7ee787; }
+  .idx-pill.bad { background: #3d1a1e; border-color: #f85149; color: #ff7b72; }
+  table.idx-cal { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 11.5px; }
+  table.idx-cal th, table.idx-cal td { border: 1px solid #303a46; padding: 4px 6px; text-align: left; }
+  table.idx-cal th { background: #1b222c; color: #9ecbff; }
 </style>
 </head>
 <body>
@@ -38,6 +51,10 @@
     <button id="tabAdv">2. Desert adventure</button>
     <button id="tabCode">3. Coding lab</button>
     <button id="tabLlm">4. Model agent</button>
+    <button id="tabEcho">5. Echoes and cartridges</button>
+    <button id="tabMatrix">6. Matrix chat &amp; fleet</button>
+    <button id="tabCapTree">7. Capabilities &amp; calibration &#9662;</button>
+    <a href="evelyn_matrix_gui.html" style="color:#58d68d;font-size:12px;margin-left:6px">[Full-Screen Matrix Studio &rarr;]</a>
   </div>
 
   <div id="viewAsk" class="panel">
@@ -103,14 +120,155 @@
     <div class="small" style="margin-top:6px">A page opened as a file (double click) can reach the server only if the server allows it: llama-server does; in LM Studio switch on Enable CORS in the server settings. The same functions are in the terminal: node js/evelyn_cli.js --llm http://127.0.0.1:1234, then /llm, /agent, /write.</div>
   </div>
 
+  <div id="viewEcho" class="panel" style="display:none">
+    <div class="small" style="margin-bottom:8px">Switch a domain and an audience cartridge in under a millisecond on the CPU, or train your own Echo (ROY3 or TNY2) in this page, with no server, no Node and no Python. The Echo is kept in this browser (IndexedDB) and can be downloaded.</div>
+    <div class="bar small">
+      <span>Domain:</span>
+      <select id="cartDom">
+        <option value="js-graphics-video">JS graphics and video coding</option>
+        <option value="coding-foundations">Coding foundations</option>
+      </select>
+      <span>Audience:</span>
+      <select id="cartAud">
+        <option value="kids">Children (6-11)</option>
+        <option value="teens">Teens (12-17)</option>
+        <option value="adults">Adults (18+)</option>
+      </select>
+      <button id="cartSwitchBtn">Switch cartridge</button>
+    </div>
+    <div class="bar small">
+      <span>Train:</span>
+      <select id="trFmt"><option value="roy3">ROY3 (rotary positions, assistant heads)</option><option value="tny2">TNY2 (classic)</option></select>
+      <span>Epochs:</span>
+      <input id="trEpochs" size="4" value="25">
+      <span>Loops:</span>
+      <input id="trLoops" size="3" value="1" title="Train and run the same L layers this many times (ROY3 only)">
+      <button id="trStartBtn">Train an Echo on this CPU</button>
+      <span>Loop max:</span>
+      <input id="trLoopMax" size="3" value="4" title="Loop Tester tries N=1..max">
+      <button id="trLoopTestBtn">Loop Tester</button>
+      <button id="trStopBtn" disabled>Stop</button>
+      <button id="trSaveBtn" disabled>Download</button>
+      <a href="synth_data_studio.html" style="color:#58d68d;margin-left:6px">Open Synthetic Data &amp; GPU Forge</a>
+    </div>
+    <div class="bar">
+      <input id="echoProbeIn" style="width:62%" placeholder="Ask the Echo, for example: RT:make a bouncing ball animation for a child">
+      <button id="echoProbeBtn">Run the Echo</button>
+    </div>
+    <div id="echoOut" class="out">Pick a domain and an audience, or train an Echo. Training uses a starter set of 20 rows (evelyn_cartridges.js); a ROY3 Echo also learns five assistant outputs: effort, video task, kids, teens, adults.</div>
+  </div>
+
+  <div id="viewMatrix" class="panel" style="display:none">
+    <div class="small" style="margin-bottom:8px">
+      Switch between all 6 CPU / Multi-GPU execution topologies at will, inspect live system resources, and set context via text field or slider with live Max Context calculation. For the full-screen dual-pane studio, open <a href="evelyn_matrix_gui.html" style="color:#58d68d">evelyn_matrix_gui.html</a> (or run <code>START_EVELYN_GUI.bat</code> / <code>/gui</code> for live NVIDIA VRAM &amp; multi-GPU CUDA execution).
+    </div>
+    <div class="bar small" id="idxResBar" style="background:#0c1014;border:1px solid #28323e;padding:6px 8px">
+      <span id="idxResSummary">System Resources: probing browser &amp; localhost:8787 bridge...</span>
+      <button id="idxPollBtn" style="margin-left:8px;padding:3px 7px">Refresh Hardware</button>
+    </div>
+    <div id="idxMatrixGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px"></div>
+    <div class="bar small" style="background:#0c1014;border:1px solid #28323e;padding:8px">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px">
+        <span>Context Tokens:</span>
+        <input id="idxCtxInput" size="10" value="32768" title="Enter number, 32k, 300k, 1m, or auto">
+        <input type="range" id="idxCtxSlider" min="0" max="1000" value="650" style="width:210px">
+        <button id="idxCtxAutoBtn" style="padding:3px 7px">Fit Max Hot</button>
+        <span>Max Reply:</span>
+        <input id="idxMaxTokIn" size="5" value="64">
+        <input type="range" id="idxMaxTokSlider" min="8" max="512" step="8" value="64" style="width:95px">
+      </div>
+      <div id="idxMaxCtxReadout" style="color:#7ee787"></div>
+    </div>
+    <div id="idxChatLog" class="out" style="min-height:170px;max-height:260px;overflow-y:auto;margin-bottom:8px"></div>
+    <div class="bar">
+      <input id="idxChatIn" style="width:74%" placeholder="Chat with Evelyn under the selected Matrix option (e.g. 1024*64, or Parkland burn steps)">
+      <button id="idxChatSend" class="active">Send</button>
+      <button id="idxChatClear">Clear</button>
+    </div>
+  </div>
+
+  <div id="viewCapTree" class="panel" style="display:none">
+    <div class="small" style="margin-bottom:8px">
+      Browse everything Evelyn can do in the expandable tree below, run live verification checks to confirm every capability works on this machine, and execute multi-point reference calibration tests.
+    </div>
+    <div class="bar small">
+      <input id="idxCapSearch" size="26" placeholder="Filter capabilities...">
+      <button id="idxCapExpandBtn">Expand all</button>
+      <button id="idxCapCollapseBtn">Collapse all</button>
+      <button id="idxCapVerifyAllBtn" class="active">Verify all (26)</button>
+      <button id="idxCapCalAllBtn">Calibrate all (78 probes)</button>
+      <span id="idxCapSummary" class="small"></span>
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(250px,330px) 1fr;gap:10px;align-items:start">
+      <div style="background:#0c1014;border:1px solid #28323e;padding:8px;max-height:430px;overflow-y:auto">
+        <ul id="idxCapTreeRoot" class="idx-tree" role="tree"></ul>
+      </div>
+      <div id="idxCapDetail" class="out" style="margin-top:0;min-height:320px;max-height:430px;overflow-y:auto;white-space:normal"></div>
+    </div>
+  </div>
+
 <script src="evelyn_core.js"></script>
+<script src="evelyn_kernel.js"></script>
 <script src="evelyn_stream.js"></script>
+<script src="evelyn_browser_store.js"></script>
+<script src="evelyn_roy3.js"></script>
+<script src="evelyn_registry.js"></script>
+<script src="evelyn_effort_model.js"></script>
+<script src="evelyn_train.js"></script>
+<script src="evelyn_lock_ring.js"></script>
+<script src="evelyn_learned_index.js"></script>
+<script src="evelyn_cartridges.js"></script>
+<script src="evelyn_turbo.js"></script>
+<script src="evelyn_turbo_mirror.js"></script>
 <script src="evelyn_inkling_agent.js"></script>
+<script src="evelyn_gguf_driver.js"></script>
 <script src="evelyn_inkling_codeloop.js"></script>
+<script src="evelyn_pbr_math.js"></script>
 <script src="evelyn_visual_craft.js"></script>
 <script src="evelyn_skills.js"></script>
 <script src="skill_caldera_graphics.js"></script>
+<script src="evelyn_infer_engine.js"></script>
+<script src="evelyn_memory_budget.js"></script>
+<script src="evelyn_ai_gateway.js"></script>
+<script src="evelyn_cpu_probe.js"></script>
+<script src="evelyn_socratic.js"></script>
+<script src="evelyn_code_hygiene.js"></script>
+<script src="evelyn_syntax_reasoner.js"></script>
+<script src="evelyn_typed_holes.js"></script>
+<script src="evelyn_neural_mmu.js"></script>
+<script src="evelyn_code_cinema_fab.js"></script>
+<script src="evelyn_book_cinema.js"></script>
+<script src="evelyn_concepts_boost.js"></script>
+<script src="evelyn_memt_loop.js"></script>
+<script src="evelyn_ir_compiler.js"></script>
+<script src="evelyn_medical_lifesaver.js"></script>
+<script src="evelyn_science_sensors.js"></script>
+<script src="evelyn_poverty_civic_ag.js"></script>
+<script src="evelyn_audit_pass4_master.js"></script>
+<script src="evelyn_analog_dsp_studio.js"></script>
+<script src="evelyn_kaizostria_audio_ark.js"></script>
+<script src="evelyn_tracker_synth_bridge.js"></script>
+<script src="evelyn_kaizo_songwriter.js"></script>
+<script src="evelyn_fec_mesh_cluster.js"></script>
+<script src="evelyn_sandbox_shield.js"></script>
+<script src="evelyn_phoneborg_ark.js"></script>
+<script src="evelyn_omnilink_bridge.js"></script>
+<script src="evelyn_platos_key.js"></script>
+<script src="evelyn_permutations.js"></script>
+<script src="evelyn_trinity_hub.js"></script>
+<script src="evelyn_consensus.js"></script>
+<script src="evelyn_speculate.js"></script>
+<script src="evelyn_synth_data.js"></script>
+<script src="evelyn_rsi_looper.js"></script>
+<script src="evelyn_capability_grader_1to10.js"></script>
+<script src="evelyn_affect_coach.js"></script>
+<script src="evelyn_bigo_lesson.js"></script>
+<script src="evelyn_roadmap.js"></script>
+<script src="evelyn_elastic_ctx.js"></script>
+<script src="evelyn_matrix_gui.js"></script>
+<script src="evelyn_capability_tree.js"></script>
 <script src="evelyn_llm.js"></script>
+<script src="evelyn_kaizo_js_studio.js"></script>
 <script>
 (function () {
   var lib = new Evelyn.LibraryStore();
@@ -164,16 +322,27 @@
     document.getElementById("viewAdv").style.display = which === "adv" ? "" : "none";
     document.getElementById("viewCode").style.display = which === "code" ? "" : "none";
     document.getElementById("viewLlm").style.display = which === "llm" ? "" : "none";
+    document.getElementById("viewEcho").style.display = which === "echo" ? "" : "none";
+    document.getElementById("viewMatrix").style.display = which === "matrix" ? "" : "none";
+    document.getElementById("viewCapTree").style.display = which === "captree" ? "" : "none";
     document.getElementById("tabLlm").className = which === "llm" ? "active" : "";
+    document.getElementById("tabEcho").className = which === "echo" ? "active" : "";
+    document.getElementById("tabMatrix").className = which === "matrix" ? "active" : "";
+    document.getElementById("tabCapTree").className = which === "captree" ? "active" : "";
     document.getElementById("tabAsk").className = which === "ask" ? "active" : "";
     document.getElementById("tabAdv").className = which === "adv" ? "active" : "";
     document.getElementById("tabCode").className = which === "code" ? "active" : "";
     if (which === "adv") document.getElementById("advOut").textContent = adv.look();
+    if (which === "matrix" && typeof pollIdxBridge === "function") pollIdxBridge();
+    if (which === "captree" && typeof renderIdxCapTree === "function") { renderIdxCapTree(); renderIdxCapDetail(); }
   }
   document.getElementById("tabAsk").onclick = function () { showTab("ask"); };
   document.getElementById("tabAdv").onclick = function () { showTab("adv"); };
   document.getElementById("tabCode").onclick = function () { showTab("code"); };
   document.getElementById("tabLlm").onclick = function () { showTab("llm"); };
+  document.getElementById("tabEcho").onclick = function () { showTab("echo"); };
+  document.getElementById("tabMatrix").onclick = function () { showTab("matrix"); };
+  document.getElementById("tabCapTree").onclick = function () { showTab("captree"); };
 
   function doAsk() {
     var q = document.getElementById("askInput").value.replace(/^\s+|\s+$/g, "");
@@ -313,6 +482,132 @@
   };
   window.__evelynRunSandbox = runSandbox;
 
+  /* ---------- tab 5: cartridges and training an Echo (evelyn_cartridges.js, evelyn_train.js, evelyn_roy3.js) ---------- */
+  var echoModel = new EvelynRoy3.Roy3Model();            /* the ROY3 Echo, once trained or loaded */
+  var deck = new EvelynCartridges.CartridgeDeck({ model: null });
+  var lastEchoBin = null, lastEchoFmt = "roy3", trainJob = null;
+  var echoOut = el("echoOut");
+  function activeEcho() { return lastEchoFmt === "roy3" ? echoModel : model; }
+  function adoptEcho(bin, fmt) {
+    lastEchoBin = bin; lastEchoFmt = fmt;
+    if (fmt === "roy3") { echoModel = new EvelynRoy3.Roy3Model(); echoModel.loadFromArrayBuffer(bin.buffer); deck.model = echoModel; }
+    else { model.loadFromArrayBuffer(bin.buffer); deck.model = model; }
+    deck.kvSnapshots = Object.create(null);
+    el("trSaveBtn").disabled = false;
+  }
+  /* an Echo trained earlier in this browser comes back */
+  EvelynBrowserStore.get("echo_last", function (e, rec) {
+    if (rec && rec.bin && rec.fmt) {
+      try { adoptEcho(rec.bin, rec.fmt); echoOut.textContent = "Loaded the Echo saved in this browser (" + rec.fmt.toUpperCase() + ", " + rec.bin.length + " bytes)."; } catch (x) { /* a damaged copy is ignored */ }
+    }
+  });
+
+  el("cartSwitchBtn").onclick = function () {
+    var t0 = performance.now(), act;
+    try { act = deck.switchTo(el("cartDom").value, el("cartAud").value); } catch (x) { echoOut.textContent = "Error: " + x.message; return; }
+    echoOut.textContent = "Switched in " + (performance.now() - t0).toFixed(2) + " ms | lock " + (act.lockWord ? act.lockWord.hex : "n/a") + " | KV loaded: " + act.kvLoaded +
+      (act.kvLoaded ? "" : " (train or load an Echo first to prime the model; the shelf, prompt and checker are already switched)") + NL + NL + act.systemPrompt;
+  };
+
+  function clampLoops(v, lo, hi) {
+    var n = Math.floor(Number(v) || lo);
+    if (n < lo) n = lo;
+    if (n > hi) n = hi;
+    return n;
+  }
+  function setTrainBusy(busy) {
+    el("trStartBtn").disabled = busy;
+    el("trLoopTestBtn").disabled = busy;
+    el("trStopBtn").disabled = !busy;
+    el("trLoops").disabled = busy || el("trFmt").value === "tny2";
+    el("trLoopMax").disabled = busy || el("trFmt").value === "tny2";
+  }
+  el("trFmt").onchange = function () {
+    var t2 = el("trFmt").value === "tny2";
+    el("trLoops").disabled = t2;
+    el("trLoopMax").disabled = t2;
+    el("trLoopTestBtn").disabled = t2;
+    if (t2) el("trLoops").value = "1";
+  };
+  el("trStartBtn").onclick = function () {
+    var fmt = el("trFmt").value, epochs = Math.max(1, Number(el("trEpochs").value) || 25);
+    var loops = fmt === "roy3" ? clampLoops(el("trLoops").value, 1, 8) : 1;
+    el("trLoops").value = String(loops);
+    var rows = EvelynCartridges.buildDefaultTrainingPairs(), tr;
+    try { tr = new EvelynTrain.EvelynTrainer({ format: fmt, D: 24, L: 2, H: 4, HID: 48, NHEADS: fmt === "roy3" ? 5 : 0, trainLoops: loops }); } catch (x) { echoOut.textContent = "Error: " + x.message; return; }
+    setTrainBusy(true);
+    echoOut.textContent = "Training " + fmt.toUpperCase() + " on this CPU (" + rows.length + " rows, loops=" + loops + ")..." + NL;
+    var t0 = Date.now();
+    trainJob = tr.trainAsync(rows, {
+      epochs: epochs, lr: 0.015, batchSize: 4,
+      onEpoch: function (inf) {
+        if (inf.epoch === 1 || inf.epoch % 5 === 0 || inf.epoch === inf.epochs) echoOut.textContent += "epoch " + inf.epoch + "/" + inf.epochs + " | loops " + loops + " | lmLoss " + inf.lmLoss.toFixed(4) + " | headLoss " + inf.headLoss.toFixed(4) + NL;
+      }
+    }, function (err, res) {
+      setTrainBusy(false);
+      if (err) { echoOut.textContent += "Error: " + err.message; return; }
+      adoptEcho(res.binary, fmt);
+      EvelynBrowserStore.put("echo_last", { bin: res.binary, fmt: fmt }, function (e2, where) {
+        echoOut.textContent += NL + (res.cancelled ? "Stopped. " : "Done. ") + res.binary.length + " bytes in " + ((Date.now() - t0) / 1000).toFixed(2) + " s; loaded, and saved in this browser (" + where + ").";
+      });
+    });
+  };
+  el("trLoopTestBtn").onclick = function () {
+    if (el("trFmt").value !== "roy3") { echoOut.textContent = "Loop Tester needs ROY3."; return; }
+    var maxLoops = clampLoops(el("trLoopMax").value, 1, 8);
+    el("trLoopMax").value = String(maxLoops);
+    var epochs = Math.max(1, Number(el("trEpochs").value) || 15);
+    var rows = EvelynCartridges.buildDefaultTrainingPairs();
+    setTrainBusy(true);
+    echoOut.textContent = "Loop Tester: training N=1.." + maxLoops + " on " + rows.length + " rows (80/20 hold-out)..." + NL;
+    var t0 = Date.now();
+    trainJob = EvelynTrain.LoopTesterAsync(rows, {
+      maxLoops: maxLoops, epochs: epochs, lr: 0.015, D: 24, L: 2, H: 4, HID: 48, NHEADS: 5,
+      onProgress: function (p) {
+        if (p.epoch === 1 || p.epoch % 5 === 0 || p.epoch === p.epochs) {
+          echoOut.textContent += "N=" + p.N + "/" + p.maxLoops + " epoch " + p.epoch + "/" + p.epochs + " | lmLoss " + p.lmLoss.toFixed(4) + NL;
+        }
+      }
+    }, function (err, res) {
+      setTrainBusy(false);
+      if (err) { echoOut.textContent += "Error: " + err.message; return; }
+      var lines = "N | trainLoss | holdLoss | seconds" + NL;
+      for (var i = 0; i < res.results.length; i++) {
+        var r = res.results[i];
+        lines += r.N + " | " + r.trainLoss.toFixed(4) + " | " + r.holdLoss.toFixed(4) + " | " + (r.ms / 1000).toFixed(2) + NL;
+      }
+      lines += "Best loops: " + res.bestN + (res.cancelled ? " (stopped early)" : "") + NL;
+      echoOut.textContent += NL + lines;
+      if (res.bestBinary) {
+        adoptEcho(res.bestBinary, "roy3");
+        el("trLoops").value = String(res.bestN);
+        EvelynBrowserStore.put("echo_last", { bin: res.bestBinary, fmt: "roy3" }, function (e2, where) {
+          echoOut.textContent += "Loaded best Echo (" + res.bestBinary.length + " bytes) in " + ((Date.now() - t0) / 1000).toFixed(2) + " s; saved (" + where + ").";
+        });
+      }
+    });
+  };
+  el("trStopBtn").onclick = function () { if (trainJob) trainJob.cancel(); };
+  el("trFmt").onchange();
+  el("trSaveBtn").onclick = function () {
+    if (!lastEchoBin) return;
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([lastEchoBin], { type: "application/octet-stream" }));
+    a.download = "evelyn_echo." + (lastEchoFmt === "roy3" ? "roy3" : "bin");
+    a.click();
+  };
+  el("echoProbeBtn").onclick = function () {
+    var q = trim(el("echoProbeIn").value), m = activeEcho();
+    if (!q) return;
+    if (!m.loaded) { echoOut.textContent = "Train an Echo first (the button above)."; return; }
+    if (lastEchoFmt === "roy3") {
+      var r = m.thinkWithMargin(q, 24);
+      echoOut.textContent = "Echo: " + r.text + NL + "smallest margin: " + r.minMargin.toFixed(2) + NL + "assistant outputs [effort, video task, kids, teens, adults]: " + JSON.stringify(r.headsProb.map(function (x) { return Number(x.toFixed(2)); }));
+    } else {
+      echoOut.textContent = "Echo: " + m.think(q, 0);
+    }
+  };
+
   document.getElementById("runCodeBtn").onclick = function () {
     var res = Evelyn.CodeSandbox.run(document.getElementById("codeInput").value);
     if (!res.ok) {
@@ -324,6 +619,291 @@
     document.getElementById("codeOut").textContent =
       "Output:\n" + (res.output.join("\n") || "(none)") + "\n\nTurtle grid (@ = turtle):\n" + res.grid;
   };
+
+  /* ---------- tab 6: Matrix Chat, System Resources & Context Slider/Text GUI ---------- */
+  var MG = window.EvelynMatrixGui;
+  var idxState = {
+    modeId: "paired_islands_1cpu_2gpu",
+    bridgeLive: !!(window.location && /^https?:/i.test(window.location.protocol)),
+    ramTotalMiB: (navigator.deviceMemory ? navigator.deviceMemory * 1024 : 16384),
+    ramFreeMiB: (navigator.deviceMemory ? Math.round(navigator.deviceMemory * 1024 * 0.55) : 9000),
+    cpuThreads: navigator.hardwareConcurrency || 4,
+    cpuPct: 0,
+    gpus: [],
+    plan: null
+  };
+
+  function renderIdxMatrix() {
+    var g = el("idxMatrixGrid");
+    if (!g || !MG) return;
+    g.innerHTML = "";
+    for (var m = 0; m < MG.MATRIX_MODES.length; m++) {
+      (function (md) {
+        var b = document.createElement("button");
+        b.className = idxState.modeId === md.id ? "active" : "";
+        b.style.textAlign = "left";
+        b.innerHTML = "<b>" + md.shortLabel + "</b><br><span class='small'>CPU: " + md.cpuSlot + " | GPU0: " + md.gpu0Slot + " | GPU1: " + md.gpu1Slot + "</span>";
+        b.onclick = function () {
+          idxState.modeId = md.id;
+          renderIdxMatrix();
+          updateIdxContext(false);
+        };
+        g.appendChild(b);
+      })(MG.MATRIX_MODES[m]);
+    }
+  }
+
+  function updateIdxContext(fromSlider) {
+    if (!MG) return;
+    var req = fromSlider ? String(MG.sliderValueToCtx(Number(el("idxCtxSlider").value))) : trim(el("idxCtxInput").value || "auto");
+    var p = MG.computeTopologyMaxContext({
+      modeId: idxState.modeId,
+      ramTotalMiB: idxState.ramTotalMiB,
+      ramFreeMiB: idxState.ramFreeMiB,
+      gpus: idxState.gpus,
+      requestedCtx: req || "auto",
+      allowSpill: true
+    });
+    idxState.plan = p;
+    if (fromSlider) el("idxCtxInput").value = String(p.selectedCtx);
+    else el("idxCtxSlider").value = String(p.sliderValue);
+    var gpuNote = p.gpuCaps.length
+      ? p.gpuCaps.map(function (gc) { return "GPU" + gc.index + " Max Hot: " + MG.formatTokensHuman(gc.maxHotCtx); }).join(" | ")
+      : "GPU Max Hot: (start /gui server for live VRAM)";
+    el("idxMaxCtxReadout").textContent =
+      "Selected: " + MG.formatTokensHuman(p.selectedCtx) + " (" + p.selectedKvMiB + " MiB KV, " + (p.fitsInHotMemory ? "HOT FIT" : "LZW SPILL") + ") | " +
+      "Topology Max Hot: " + MG.formatTokensHuman(p.effectiveMaxHotCtx) + " | CPU Max Hot: " + MG.formatTokensHuman(p.cpuMaxHotCtx) + " | " +
+      gpuNote + " | Max w/ Spill: " + MG.formatTokensHuman(p.maxPossibleSpillCtx);
+  }
+
+  function pollIdxBridge() {
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", "http://127.0.0.1:8787/api/resources?mode=" + encodeURIComponent(idxState.modeId), true);
+    xhr.timeout = 1800;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          var d = JSON.parse(xhr.responseText);
+          if (d && d.ok) {
+            idxState.bridgeLive = true;
+            idxState.ramTotalMiB = d.host.ramTotalMiB;
+            idxState.ramFreeMiB = d.host.ramFreeMiB;
+            idxState.cpuThreads = d.host.cpuThreads;
+            idxState.cpuPct = d.host.cpuUtilPct;
+            idxState.gpus = d.gpus || [];
+            var gStr = idxState.gpus.map(function (gg) {
+              return "GPU" + gg.index + " " + gg.name.replace("NVIDIA GeForce ", "") + ": " + gg.utilPct + "% (" + gg.freeMiB + "/" + gg.totalMiB + " MiB free)";
+            }).join(" | ");
+            el("idxResSummary").textContent = "LIVE BRIDGE | CPU (" + d.host.cpuThreads + "t): " + d.host.cpuUtilPct + "% | RAM Free: " +
+              (d.host.ramFreeMiB / 1024).toFixed(1) + "/" + (d.host.ramTotalMiB / 1024).toFixed(1) + " GiB" + (gStr ? (" | " + gStr) : "");
+            updateIdxContext(false);
+            return;
+          }
+        } catch (_e0) {}
+      }
+      idxState.bridgeLive = false;
+      el("idxResSummary").textContent = "Browser Offline (" + idxState.cpuThreads + " CPU threads, ~" + (idxState.ramTotalMiB / 1024).toFixed(0) + " GiB RAM est.) — run START_EVELYN_GUI.bat for live CUDA GPUs";
+      updateIdxContext(false);
+    };
+    xhr.onerror = function () {
+      idxState.bridgeLive = false;
+      el("idxResSummary").textContent = "Browser Offline (" + idxState.cpuThreads + " CPU threads, ~" + (idxState.ramTotalMiB / 1024).toFixed(0) + " GiB RAM est.) — run START_EVELYN_GUI.bat for live CUDA GPUs";
+      updateIdxContext(false);
+    };
+    try { xhr.send(); } catch (_e1) {}
+  }
+
+  function idxAppendChat(who, txt) {
+    var log = el("idxChatLog");
+    log.textContent += (log.textContent ? (NL + NL) : "") + who + ": " + txt;
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function idxSend() {
+    var q = trim(el("idxChatIn").value);
+    if (!q) return;
+    el("idxChatIn").value = "";
+    idxAppendChat("You [" + idxState.modeId + "]", q);
+    updateIdxContext(false);
+    if (idxState.bridgeLive) {
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", "http://127.0.0.1:8787/api/chat", true);
+      xhr.setRequestHeader("Content-Type", "application/json");
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState !== 4) return;
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            var r = JSON.parse(xhr.responseText);
+            if (r && r.ok) {
+              idxAppendChat("Evelyn [" + r.mode + " | " + (r.selectedSource || "fleet") + " | " + r.wallMs + " ms]", r.answer);
+              return;
+            }
+          } catch (_e2) {}
+        }
+        var fb = tutor.ask(q);
+        idxAppendChat("Evelyn [offline " + fb.source + "]", fb.text);
+      };
+      xhr.send(JSON.stringify({ message: q, mode: idxState.modeId, ctx: el("idxCtxInput").value, maxTokens: Number(el("idxMaxTokIn").value) || 64 }));
+    } else {
+      var ans = tutor.ask(q);
+      idxAppendChat("Evelyn [offline " + ans.source + " | ctx=" + (idxState.plan ? idxState.plan.selectedCtx : 32768) + "]", ans.text);
+    }
+  }
+
+  if (MG) {
+    renderIdxMatrix();
+    updateIdxContext(false);
+    el("idxCtxSlider").oninput = function () { updateIdxContext(true); };
+    el("idxCtxInput").onchange = function () { updateIdxContext(false); };
+    el("idxCtxAutoBtn").onclick = function () {
+      el("idxCtxInput").value = "auto";
+      updateIdxContext(false);
+      if (idxState.plan) el("idxCtxInput").value = String(idxState.plan.selectedCtx);
+    };
+    el("idxMaxTokSlider").oninput = function () { el("idxMaxTokIn").value = el("idxMaxTokSlider").value; };
+    el("idxMaxTokIn").onchange = function () { el("idxMaxTokSlider").value = el("idxMaxTokIn").value; };
+    el("idxPollBtn").onclick = pollIdxBridge;
+    el("idxChatSend").onclick = idxSend;
+    el("idxChatIn").onkeydown = function (e) { if (e.key === "Enter" || e.keyCode === 13) idxSend(); };
+    el("idxChatClear").onclick = function () { el("idxChatLog").textContent = ""; };
+    idxAppendChat("System", "Select any of the 6 CPU/Multi-GPU Matrix modes above at any time, adjust Context via text field or slider, and send a message.");
+  }
+
+  /* ---------- tab 7: Tree-Designed Capabilities, Live Verification & Calibration ---------- */
+  var CT = window.EvelynCapabilityTree;
+  var idxCap = { sel: "roy3_engine", exp: Object.create(null), vMap: Object.create(null), cMap: Object.create(null) };
+  if (CT) {
+    for (var ci0 = 0; ci0 < CT.CAPABILITY_TREE.length; ci0++) {
+      idxCap.exp[CT.CAPABILITY_TREE[ci0].id] = true;
+      if (ci0 < 2 && CT.CAPABILITY_TREE[ci0].children[0]) idxCap.exp[CT.CAPABILITY_TREE[ci0].children[0].id] = true;
+    }
+  }
+  function escIdx(s) {
+    return String(s === undefined || s === null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function renderIdxCapTree() {
+    if (!CT) return;
+    var rootUl = el("idxCapTreeRoot");
+    rootUl.innerHTML = "";
+    var q = trim(el("idxCapSearch").value || "").toLowerCase();
+    var allIds = CT.listLeafIds(), vp = 0, cp = 0;
+    for (var a = 0; a < allIds.length; a++) {
+      if (idxCap.vMap[allIds[a]] && idxCap.vMap[allIds[a]].ok) vp++;
+      if (idxCap.cMap[allIds[a]] && idxCap.cMap[allIds[a]].ok) cp++;
+    }
+    el("idxCapSummary").textContent = "Verified: " + vp + "/" + allIds.length + " | Calibrated: " + cp + "/" + allIds.length;
+
+    function matches(nd) {
+      if (!q) return true;
+      if (nd.leaf) {
+        var sp = CT.getLeafSpec(nd.id);
+        return sp && (sp.title + " " + sp.summary + " " + sp.modules.join(" ")).toLowerCase().indexOf(q) >= 0;
+      }
+      if (nd.title.toLowerCase().indexOf(q) >= 0) return true;
+      for (var k = 0; k < (nd.children || []).length; k++) if (matches(nd.children[k])) return true;
+      return false;
+    }
+    function buildList(arr, ul) {
+      for (var j = 0; j < arr.length; j++) {
+        (function (nd) {
+          if (!matches(nd)) return;
+          var li = document.createElement("li");
+          li.className = "idx-node";
+          var row = document.createElement("div");
+          row.className = "idx-tree-row" + (idxCap.sel === nd.id ? " sel" : "");
+          if (nd.leaf) {
+            var sp = CT.getLeafSpec(nd.id);
+            var vr = idxCap.vMap[nd.id], cr = idxCap.cMap[nd.id];
+            row.innerHTML = "<span>&bull; " + escIdx(sp.title) + "</span><span>" +
+              (vr ? ("<span class='idx-pill " + (vr.ok ? "ok" : "bad") + "'>" + (vr.ok ? "PASS" : "FAIL") + "</span>") : "") +
+              (cr ? ("<span class='idx-pill " + (cr.ok ? "ok" : "bad") + "'>CAL</span>") : "") + "</span>";
+            row.onclick = function () { idxCap.sel = nd.id; renderIdxCapTree(); renderIdxCapDetail(); };
+            li.appendChild(row);
+          } else {
+            var open = q ? true : !!idxCap.exp[nd.id];
+            var subIds = CT.listLeafIds(nd);
+            row.innerHTML = "<span><b>" + (open ? "&#9662; " : "&#9656; ") + escIdx(nd.title) + "</b></span><span class='idx-pill'>" + subIds.length + "</span>";
+            row.onclick = function () {
+              if (idxCap.sel === nd.id && !q) idxCap.exp[nd.id] = !idxCap.exp[nd.id];
+              else { idxCap.sel = nd.id; idxCap.exp[nd.id] = true; }
+              renderIdxCapTree(); renderIdxCapDetail();
+            };
+            li.appendChild(row);
+            if (open && nd.children) {
+              var sub = document.createElement("ul");
+              buildList(nd.children, sub);
+              li.appendChild(sub);
+            }
+          }
+          ul.appendChild(li);
+        })(arr[j]);
+      }
+    }
+    buildList(CT.CAPABILITY_TREE, rootUl);
+  }
+  function renderIdxCapDetail() {
+    if (!CT) return;
+    var box = el("idxCapDetail");
+    var sp = CT.getLeafSpec(idxCap.sel);
+    if (!sp) {
+      var br = CT.findTreeNode(idxCap.sel) || CT.CAPABILITY_TREE[0];
+      var bIds = CT.listLeafIds(br);
+      box.innerHTML = "<b style='color:#58d68d'>" + escIdx(br.title) + "</b><p class='small'>" + escIdx(br.description || "") + "</p>" +
+        "<button id='idxBrVerBtn' class='active'>Verify Branch (" + bIds.length + ")</button> " +
+        "<button id='idxBrCalBtn'>Calibrate Branch (" + (bIds.length * 3) + " probes)</button>";
+      el("idxBrVerBtn").onclick = function () {
+        for (var k = 0; k < bIds.length; k++) idxCap.vMap[bIds[k]] = CT.verifyCapability(bIds[k]);
+        renderIdxCapTree(); renderIdxCapDetail();
+      };
+      el("idxBrCalBtn").onclick = function () {
+        for (var k = 0; k < bIds.length; k++) idxCap.cMap[bIds[k]] = CT.calibrateCapability(bIds[k]);
+        renderIdxCapTree(); renderIdxCapDetail();
+      };
+      return;
+    }
+    var vr = idxCap.vMap[sp.id], cr = idxCap.cMap[sp.id];
+    var vHtml = vr
+      ? ("<div style='margin-top:8px'><b>Live Proof (" + vr.elapsedMs + " ms):</b> <span class='idx-pill " + (vr.ok ? "ok" : "bad") + "'>" + (vr.ok ? "VERIFIED" : "FAIL") + "</span><div class='small' style='color:#ffd580;margin:4px 0'>" + escIdx(vr.outputPreview) + "</div>" +
+         vr.checks.map(function (c) { return "<div class='small'>" + (c.ok ? "&#10003; " : "&#10007; ") + escIdx(c.label) + " (" + escIdx(c.actual) + ")</div>"; }).join("") + "</div>")
+      : "<div class='small' style='margin-top:8px'>Click Verify to test this capability live.</div>";
+    var cHtml = cr
+      ? ("<div style='margin-top:8px'><b>Calibration (" + escIdx(cr.calibrationLabel) + "):</b><table class='idx-cal'><tr><th>Probe</th><th>Expected</th><th>Measured</th><th>Status</th></tr>" +
+         cr.points.map(function (p) { return "<tr><td>" + escIdx(p.probe) + "</td><td>" + escIdx(p.expected) + "</td><td>" + escIdx(p.measured) + "</td><td>" + (p.ok ? "CAL OK" : "DRIFT") + "</td></tr>"; }).join("") + "</table></div>")
+      : "<div class='small' style='margin-top:8px'>Click Calibrate to run the 3-point reference &amp; safety calibration sweep.</div>";
+    box.innerHTML = "<b style='color:#58d68d'>" + escIdx(sp.title) + "</b><div class='small'>Modules: " + escIdx(sp.modules.join(", ")) + "</div>" +
+      "<p style='margin:6px 0'>" + escIdx(sp.summary) + "</p>" +
+      "<button id='idxOneVerBtn' class='active'>Verify Capability</button> <button id='idxOneCalBtn'>Run Calibration</button>" +
+      vHtml + cHtml;
+    el("idxOneVerBtn").onclick = function () { idxCap.vMap[sp.id] = CT.verifyCapability(sp.id); renderIdxCapTree(); renderIdxCapDetail(); };
+    el("idxOneCalBtn").onclick = function () { idxCap.cMap[sp.id] = CT.calibrateCapability(sp.id); renderIdxCapTree(); renderIdxCapDetail(); };
+  }
+  if (CT) {
+    el("idxCapSearch").oninput = renderIdxCapTree;
+    el("idxCapExpandBtn").onclick = function () {
+      for (var k = 0; k < CT.CAPABILITY_TREE.length; k++) {
+        idxCap.exp[CT.CAPABILITY_TREE[k].id] = true;
+        for (var s = 0; s < CT.CAPABILITY_TREE[k].children.length; s++) idxCap.exp[CT.CAPABILITY_TREE[k].children[s].id] = true;
+      }
+      renderIdxCapTree();
+    };
+    el("idxCapCollapseBtn").onclick = function () { idxCap.exp = Object.create(null); renderIdxCapTree(); };
+    el("idxCapVerifyAllBtn").onclick = function () {
+      var ids = CT.listLeafIds();
+      for (var k = 0; k < ids.length; k++) idxCap.vMap[ids[k]] = CT.verifyCapability(ids[k]);
+      renderIdxCapTree(); renderIdxCapDetail();
+    };
+    el("idxCapCalAllBtn").onclick = function () {
+      var ids = CT.listLeafIds();
+      for (var k = 0; k < ids.length; k++) idxCap.cMap[ids[k]] = CT.calibrateCapability(ids[k]);
+      renderIdxCapTree(); renderIdxCapDetail();
+    };
+  }
+  if (window.EvelynKaizoJsStudio && typeof window.EvelynKaizoJsStudio.mountKaizoStudioAndDritchGui === "function") {
+    window.EvelynKaizoJsStudio.mountKaizoStudioAndDritchGui({
+      dritchTrackerUrl: "dritch_tracker.html"
+    });
+  }
 })();
 </script>
 </body>

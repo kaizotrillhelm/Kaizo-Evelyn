@@ -10,7 +10,7 @@ basic/evelyn_proto
 *.o
 *.out
 
-# --- a learner's own data and model weights (never published) ---
+# --- a learner's own data and model weights (never published; weights ship on HuggingFace) ---
 USER.CFG
 LIBRARY.EVL
 TINY.BIN
@@ -19,6 +19,11 @@ TEST.BIN
 *.evelynpack
 evelyn_profile_v1.json
 evelyn_library_v1.json
+models/
+data/
+results/*
+!results/skills_bench_2026-11-23/
+media/skills_bench/
 
 # --- the companion bridge's workspace (files a learner wrote while it ran) ---
 caldarium/workspace/
@@ -28,6 +33,7 @@ workspace/
 library/
 EvelynLibrary/
 shelves/
+manuals/
 *.zim
 *.pdf
 *.epub
@@ -68,3 +74,22 @@ __pycache__/
 *.log
 .DS_Store
 Thumbs.db
+
+# --- local machine paths, process dumps, secrets, and scratch probes (never publish) ---
+/_*
+results/_*
+results/**/_*
+models/_*
+tools/_*
+js/test/_*
+tools/fetch_trained_models.py
+CLAUDE.md
+run_node_test.bat
+run_node_test_temp.ps1
+tmp_*
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*

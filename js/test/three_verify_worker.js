@@ -6,32 +6,61 @@
 "use strict";
 var vm = require("vm");
 
-var threePath = process.argv[2], task = process.argv[3];
+var threePath = process.argv[2], taskRaw = process.argv[3];
+/* accept three_lighthouse / three_orrery by stripping a leading three_ prefix */
+var task = String(taskRaw || "").replace(/^three_/, "");
 var THREE = require(threePath);
 
 var chunks = [];
 process.stdin.on("data", function (d) { chunks.push(d); });
 process.stdin.on("end", function () {
   var code = Buffer.concat(chunks).toString("utf8"), errors = [], warns = [];
+  var evidence = [], checksPassed = 0, checksTotal = 0;
   var realWarn = console.warn, realErr = console.error;
   console.warn = function () { warns.push(Array.prototype.join.call(arguments, " ")); };
   console.error = function () { warns.push(Array.prototype.join.call(arguments, " ")); };
+  function fail(msg) {
+    checksTotal++;
+    errors.push(msg);
+    if (evidence.length < 3) evidence.push(msg);
+  }
+  function pass() { checksTotal++; checksPassed++; }
+  function check(cond, msg) { if (cond) pass(); else fail(msg); }
   function out() {
     console.warn = realWarn; console.error = realErr;
-    process.stdout.write(JSON.stringify({ ok: errors.length === 0, errors: errors.slice(0, 10) }) + "\n");
+    /* Fold legacy errors.push into partial credit when task branches still use it. */
+    var trackedFails = checksTotal - checksPassed;
+    var extraFails = Math.max(0, errors.length - trackedFails);
+    checksTotal += extraFails;
+    var ei;
+    for (ei = 0; ei < errors.length && evidence.length < 3; ei++) {
+      if (evidence.indexOf(errors[ei]) < 0) evidence.push(errors[ei]);
+    }
+    if (!checksTotal) {
+      checksTotal = Math.max(1, errors.length);
+      checksPassed = errors.length ? 0 : 1;
+    }
+    process.stdout.write(JSON.stringify({
+      ok: errors.length === 0,
+      errors: errors.slice(0, 10),
+      passed: checksPassed,
+      total: checksTotal,
+      evidence: evidence.slice(0, 3)
+    }) + "\n");
   }
   var fn;
   try {
     fn = vm.runInNewContext(code + "\n;typeof buildScene === 'function' ? buildScene : null", { Math: Math, console: { log: function () {}, warn: function () {}, error: function () {} } }, { timeout: 3000 });
-  } catch (e) { errors.push("the code did not load: " + String(e && e.message || e).slice(0, 160)); return out(); }
-  if (typeof fn !== "function") { errors.push("the code does not define a function named buildScene"); return out(); }
+  } catch (e) { fail("the code did not load: " + String(e && e.message || e).slice(0, 160)); return out(); }
+  if (typeof fn !== "function") { fail("the code does not define a function named buildScene"); return out(); }
+  pass();
 
   var r;
-  try { r = fn(THREE); } catch (e2) { errors.push("buildScene(THREE) threw: " + String(e2 && e2.message || e2).slice(0, 200)); return out(); }
-  if (!r || typeof r !== "object") { errors.push("buildScene must return { scene, camera, update }"); return out(); }
-  if (!r.scene || !r.scene.isScene) errors.push("the returned scene is not a THREE.Scene");
-  if (!r.camera || !r.camera.isCamera) errors.push("the returned camera is not a THREE camera");
-  if (typeof r.update !== "function") errors.push("the returned update is not a function");
+  try { r = fn(THREE); } catch (e2) { fail("buildScene(THREE) threw: " + String(e2 && e2.message || e2).slice(0, 200)); return out(); }
+  if (!r || typeof r !== "object") { fail("buildScene must return { scene, camera, update }"); return out(); }
+  check(!!(r.scene && r.scene.isScene), "the returned scene is not a THREE.Scene");
+  check(!!(r.camera && r.camera.isCamera), "the returned camera is not a THREE camera");
+  check(typeof r.update === "function", "the returned update is not a function");
   if (errors.length) return out();
 
   function call(t) { try { r.update(t); return true; } catch (e3) { errors.push("update(" + t + ") threw: " + String(e3 && e3.message || e3).slice(0, 160)); return false; } }
@@ -153,6 +182,98 @@ process.stdin.on("end", function () {
       else if (Math.abs(c2.length() - d0c) / d0c > 0.02) errors.push("the camera does not keep its distance from the origin (" + d0c.toFixed(2) + " then " + c2.length().toFixed(2) + ")");
       finite("after update(2)");
     }
+  } else if (task === "lighthouse") {
+    var groundL = meshes(function (o) {
+      return (geo(o, "PlaneGeometry") || geo(o, "CircleGeometry") || geo(o, "CylinderGeometry")) && o.receiveShadow;
+    });
+    if (!groundL.length) errors.push("no ground (Plane, Circle or Cylinder) with receiveShadow = true");
+    var instL = null;
+    r.scene.traverse(function (o) { if (o.isInstancedMesh && !instL) instL = o; });
+    if (!instL) errors.push("no InstancedMesh for coastal rocks or pines");
+    else if (instL.count < 20) errors.push("the InstancedMesh holds " + instL.count + " instances, at least 20 are needed");
+    var keyBeam = lights().filter(function (l) {
+      return (l.isDirectionalLight || l.isSpotLight) && l.castShadow;
+    })[0];
+    if (!keyBeam) errors.push("no DirectionalLight or SpotLight with castShadow = true");
+    if (!(r.scene.fog && r.scene.fog.isFogExp2)) errors.push("scene.fog is not FogExp2");
+    if (r.camera.position.length() < 1) errors.push("the camera stands at the origin, inside the lighthouse");
+    /* motion: mesh/light/group/Object3D (incl. SpotLight.target) OR vertex buffer changes */
+    function hashPositions(arr) {
+      if (!arr || !arr.length) return "0";
+      var h = 2166136261, step = Math.max(1, Math.floor(arr.length / 64));
+      for (var i = 0; i < arr.length; i += step) {
+        h ^= Math.floor((arr[i] || 0) * 1000);
+        h = Math.imul(h, 16777619);
+      }
+      return String(h) + ":" + arr.length;
+    }
+    var snap = [];
+    var vertSnap = [];
+    r.scene.traverse(function (o) {
+      var isTarget = o.isObject3D && !o.isScene && (o.isLight || o.isMesh || o.isGroup ||
+        (o.type === "Object3D") || (o.parent && o.parent.isSpotLight && o.parent.target === o));
+      if (isTarget || o.isLight || o.isMesh || o.isGroup) {
+        snap.push({
+          o: o,
+          px: o.position.x, py: o.position.y, pz: o.position.z,
+          rx: o.rotation.x, ry: o.rotation.y, rz: o.rotation.z
+        });
+      }
+      if (o.isSpotLight && o.target && o.target.isObject3D) {
+        snap.push({
+          o: o.target,
+          px: o.target.position.x, py: o.target.position.y, pz: o.target.position.z,
+          rx: o.target.rotation.x, ry: o.target.rotation.y, rz: o.target.rotation.z
+        });
+      }
+      if (o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position) {
+        vertSnap.push({
+          o: o,
+          h: hashPositions(o.geometry.attributes.position.array)
+        });
+      }
+    });
+    if (call(2)) {
+      var movedL = false;
+      snap.forEach(function (s) {
+        var d = Math.abs(s.o.position.x - s.px) + Math.abs(s.o.position.y - s.py) + Math.abs(s.o.position.z - s.pz) +
+          Math.abs(s.o.rotation.x - s.rx) + Math.abs(s.o.rotation.y - s.ry) + Math.abs(s.o.rotation.z - s.rz);
+        if (d > 1e-3) movedL = true;
+      });
+      if (!movedL) {
+        vertSnap.forEach(function (v) {
+          var attr = v.o.geometry && v.o.geometry.attributes && v.o.geometry.attributes.position;
+          if (attr && hashPositions(attr.array) !== v.h) movedL = true;
+        });
+      }
+      if (!movedL) errors.push("nothing moves between update(0) and update(2) (lantern beam or ocean should animate)");
+      finite("after update(2)");
+    }
+  } else if (task === "orrery") {
+    var physO = meshes(function (o) { return o.material && o.material.isMeshPhysicalMaterial; });
+    if (!physO.length) errors.push("no MeshPhysicalMaterial in the scene (glass/brass/ceramic contrast)");
+    var receivers = meshes(function (o) { return o.receiveShadow; });
+    var casters = meshes(function (o) { return o.castShadow; });
+    if (!receivers.length) errors.push("no mesh with receiveShadow = true");
+    if (!casters.length) errors.push("no mesh with castShadow = true");
+    var shadowKey = lights().filter(function (l) {
+      return (l.isDirectionalLight || l.isSpotLight) && l.castShadow;
+    })[0];
+    if (!shadowKey) errors.push("no DirectionalLight or SpotLight with castShadow = true (the key light)");
+    if (lights().length < 2) errors.push("an orrery needs at least 2 lights (key and fill), found " + lights().length);
+    if (r.camera.position.length() < 1) errors.push("the camera stands at the origin, inside the orrery");
+    /* >=3 orbital objects that move with t and keep their radii */
+    var movers = meshes(function (o) { return !o.isInstancedMesh; });
+    var p0o = movers.map(wp), d0o = movers.map(function (m) { return wp(m).length(); });
+    if (call(2)) {
+      var orbiting = 0;
+      movers.forEach(function (m, k) {
+        var p = wp(m), movedO = p.distanceTo(p0o[k]), d2 = p.length();
+        if (movedO > 1e-3 && d0o[k] > 0.2 && Math.abs(d2 - d0o[k]) / d0o[k] <= 0.05) orbiting++;
+      });
+      if (orbiting < 3) errors.push("expected at least 3 orbital objects that move while keeping radius, found " + orbiting);
+      finite("after update(2)");
+    }
   } else { errors.push("unknown task " + task); }
 
   /* optional visual checks (fifth argument "visual"): lighting contrast, materials, atmosphere and framing from
@@ -160,7 +281,12 @@ process.stdin.on("end", function () {
      one more --allow-fs-read=<js/evelyn_visual_craft.js> for this. */
   if (process.argv[4] === "visual" && !errors.length) {
     var VC = require(require("path").join(__dirname, "..", "evelyn_visual_craft.js"));
-    VC.verifySceneVisuals(THREE, r.scene, r.camera, { requireAtmosphere: task !== "cube" }).forEach(function (m) { errors.push(m); });
+    /* the kind of scene (space, outdoor, studio) comes from the task name, so a still life is not asked for stars and an island is not asked for a starfield;
+       before 2026-11-23 this passed requireAtmosphere for every task but the cube, which pushed a starfield into the still life (see README) */
+    var visualHint = task;
+    if (task === "lighthouse") visualHint = "outdoor lighthouse ocean island";
+    if (task === "orrery") visualHint = "studio tabletop orrery";
+    VC.verifySceneVisuals(THREE, r.scene, r.camera, { taskHint: visualHint }).forEach(function (m) { errors.push(m); });
   }
 
   if (warns.length) errors.push("three.js warned: " + warns[0].slice(0, 160));

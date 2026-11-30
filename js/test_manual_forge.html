@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evelyn Multi-Book Manual Forge &amp; Continual Training Test (Zero Node)</title>
+<style>
+  body { font-family: monospace; background: #0e1217; color: #e6edf3; padding: 16px; max-width: 840px; margin: auto; }
+  h2 { color: #58d68d; }
+  pre { background: #090c10; border: 1px solid #303a46; padding: 12px; white-space: pre-wrap; }
+  button { background: #1f6f50; color: #fff; border: 1px solid #58d68d; padding: 8px 14px; font-family: monospace; cursor: pointer; }
+</style>
+</head>
+<body>
+  <h2>Evelyn Multi-Book Manual Forge + Continual Echo Test (Zero Node)</h2>
+  <button id="runBtn">Run Multi-Book &amp; Continual Training Suite</button>
+  <pre id="log">Click to test Book 1 + Book 2 fusion, version deprecation override, 2-hop symbol retrieval, Levenshtein API hallucination detection, warm-start EWC+QAT continual training, and zero-RAM .eshf + IndexedDB persistence...</pre>
+
+<script src="evelyn_core.js"></script>
+<script src="evelyn_stream.js"></script>
+<script src="evelyn_browser_store.js"></script>
+<script src="evelyn_roy3.js"></script>
+<script src="evelyn_train.js"></script>
+<script src="evelyn_lock_ring.js"></script>
+<script src="evelyn_cartridges.js"></script>
+<script src="evelyn_manual_forge.js"></script>
+<script src="evelyn_continual_train.js"></script>
+<script>
+(function () {
+  var logEl = document.getElementById("log");
+  var passed = 0, failed = 0;
+  function line(t) { logEl.textContent += t + "\n"; }
+  function ok(name, cond, detail) {
+    if (cond) { passed++; line("  PASS: " + name + (detail ? " (" + detail + ")" : "")); }
+    else { failed++; line("  FAIL: " + name + (detail ? " -> " + detail : "")); }
+  }
+
+  document.getElementById("runBtn").onclick = function () {
+    passed = 0; failed = 0;
+    logEl.textContent = "Running Multi-Book Manual Forge & Continual Echo Suite (0 Node, 0 Python)...\n\n";
+
+    var forge = new EvelynManualForge.ManualForge({ lang: "javascript", apiName: "PixelForge" });
+
+    /* Book 1 (v1 tutorial) */
+    var m1 = forge.ingestBook([
+      "# Drawing Sprites",
+      "Use PixelForge.drawSprite(x, y, tex) to place a sprite on the canvas. NEVER allocate textures inside update(t).",
+      "Use PixelForge.setCamera(x, y, zoom) to position the 2D viewport.",
+      "```js\nPixelForge.setCamera(0, 0, 1.0);\nPixelForge.drawSprite(10, 20, heroTex);\n```"
+    ].join("\n"), { title: "PixelForge v1 Intro", version: 1, priority: 1 });
+
+    /* Book 2 (v2 API reference — corroborates setCamera & NEVER rule, deprecates drawSprite, adds blitBatch & flush) */
+    var m2 = forge.ingestBook([
+      "# PixelForge v2 API Reference",
+      "PixelForge.drawSprite is deprecated; use PixelForge.blitBatch(list, blendMode) instead for 5x faster CPU rendering.",
+      "Use PixelForge.createAtlas(w, h, rgbaBytes) for zero-DOM textures. MUST call PixelForge.flush() at frame end.",
+      "Use PixelForge.setCamera(x, y, zoom, rotation) to position and rotate the 2D viewport. NEVER allocate textures inside update(t)."
+    ].join("\n"), { title: "PixelForge v2 Ref", version: 2, priority: 3 });
+
+    ok("1. Multi-book fusion deduplicates & updates version", m1.addedCards >= 2 && m2.addedCards >= 1 && forge.books.length === 2,
+      "cards=" + forge.cards.length + ", syms=" + Object.keys(forge.symbols).length);
+
+    ok("2. Higher-version Book 2 overrides setCamera signature",
+      forge.symbols["PixelForge.setCamera"] && forge.symbols["PixelForge.setCamera"].signature.indexOf("rotation") >= 0,
+      forge.symbols["PixelForge.setCamera"] && forge.symbols["PixelForge.setCamera"].signature);
+
+    /* 2-hop retrieval test */
+    var hits = forge.searchScored("how do I drawSprite fast?", 2);
+    var hop2 = hits.hits[hits.hits.length - 1];
+    ok("3. 2-hop symbol graph pulls deprecation + replacement signature from Book 2",
+      hop2 && hop2.fullText.indexOf("AVOID PixelForge.drawSprite -> USE PixelForge.blitBatch") >= 0 &&
+      hop2.fullText.indexOf("PixelForge.blitBatch(list, blendMode)") >= 0,
+      hop2 && hop2.fullText);
+
+    /* Language-agnostic API verifier test */
+    var badCode = "PixelForge.drawSprite(1, 2, t); PixelForge.blitBacth(list, 1);";
+    var vBad = forge.verifyApiCode(badCode);
+    ok("4. Verifier catches deprecated v1 call", vBad.errors.some(function (e) { return e.indexOf("Deprecated API 'PixelForge.drawSprite'") >= 0; }));
+    ok("5. Verifier catches hallucinated typo with Levenshtein 'did you mean?'",
+      vBad.errors.some(function (e) { return e.indexOf("PixelForge.blitBacth") >= 0 && e.indexOf("PixelForge.blitBatch") >= 0; }),
+      vBad.errors.join(" | "));
+
+    var goodCode = "PixelForge.setCamera(0, 0, 1, 0); PixelForge.blitBatch(list, 1); PixelForge.flush();";
+    ok("6. Clean v2 code passes verifyApiCode", forge.verifyApiCode(goodCode).ok);
+
+    /* Level 2: Continual pure-JS training (Book 1 -> Warm-Start Book 2 with EWC-lite + QAT-lite + Replay) */
+    var pairs1 = forge.mineTrainingPairs(40).slice(0, 12);
+    var pairs2 = forge.mineTrainingPairs(40);
+    var cont = new EvelynContinualTrain.ContinualEchoTrainer({ format: "roy3", D: 24, L: 2, H: 4, HID: 48, NHEADS: 5, seed: 11 });
+
+    cont.learnBookAsync("book1", pairs1, { epochs: 12, lr: 0.015 }, function (e1, r1) {
+      ok("7. Book 1 pure-JS QAT-lite training converges",
+        !e1 && r1.history[r1.history.length - 1].lmLoss < r1.history[0].lmLoss * 0.75,
+        r1.history[0].lmLoss.toFixed(2) + " -> " + r1.history[r1.history.length - 1].lmLoss.toFixed(2));
+
+      /* Simulate warm-start reload from saved binary (as if browser reopened next day!) */
+      var cont2 = new EvelynContinualTrain.ContinualEchoTrainer({ fromBinary: r1.binary, replay: cont.replay, ewcLambda: 0.15, qatLite: true });
+      cont2.captureAnchor(pairs1);
+      cont2.replay.addCodeLoopTrace("draw sprites", { ok: true, firstDraftOk: false, history: [{ ok: false, errors: ["Deprecated API 'PixelForge.drawSprite'"] }] }, "PixelForge");
+
+      cont2.learnBookAsync("book2", pairs2, { epochs: 12, lr: 0.008 }, function (e2, r2) {
+        ok("8. Book 2 warm-start continual training (EWC+QAT+Replay) converges",
+          !e2 && r2.history[r2.history.length - 1].lmLoss < r2.history[0].lmLoss,
+          r2.history[0].lmLoss.toFixed(2) + " -> " + r2.history[r2.history.length - 1].lmLoss.toFixed(2));
+
+        var m3 = new EvelynRoy3.Roy3Model();
+        m3.loadFromArrayBuffer(r2.binary.buffer);
+        var out = m3.thinkWithMargin("FIX:deprecated PixelForge.drawSprite", 24);
+        ok("9. Reloaded continual ROY3 Echo runs cleanly on CPU", m3.loaded && out.headsProb.length === 5,
+          "output='" + out.text + "' heads=" + JSON.stringify(out.headsProb.map(function (x) { return +x.toFixed(2); })));
+
+        /* Zero-RAM .eshf + JSON IndexedDB round-trip */
+        var eshfBlob = new Blob([forge.toEshfBuffer()], { type: "application/octet-stream" });
+        EvelynLockRing.openEshfBlob(eshfBlob, function (e3, opened) {
+          var restoredForge = EvelynManualForge.ManualForge.fromJSON(forge.toJSON());
+          ok("10. Zero-RAM .eshf Blob + ManualForge JSON persistence round-trip",
+            !e3 && opened.store.blob.length === 0 && restoredForge.books.length === 2 && !!restoredForge.deprecated["PixelForge.drawSprite"]);
+
+          line("\n==========================================");
+          line("MULTI-BOOK SUITE COMPLETE: " + passed + " passed, " + failed + " failed.");
+          line("==========================================");
+        });
+      });
+    });
+  };
+})();
+</script>
+</body>
+</html>

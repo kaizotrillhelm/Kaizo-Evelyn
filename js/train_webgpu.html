@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evelyn browser trainer</title>
+<style>
+  body { font-family: Georgia, serif; background: #1c1915; color: #f3ead7; margin: 2rem; }
+  button { font: inherit; padding: 0.4rem 0.8rem; }
+  #log { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Evelyn trainer</h1>
+<p>This page trains a small adapter in the browser. It uses the graphics card when WebGPU is available, and the same JavaScript step otherwise. Nothing is installed.</p>
+<button id="go" type="button">Train 40 steps</button>
+<p id="log">Waiting.</p>
+<script src="evelyn_roy3.js"></script>
+<script src="evelyn_webgpu.js"></script>
+<script src="evelyn_webgpu_train.js"></script>
+<script>
+(function () {
+  var log = document.getElementById("log");
+  document.getElementById("go").onclick = function () {
+    var tr = new EvelynWebGpuTrain.WebGpuTrainer({ D: 8, HID: 8, rank: 2, lr: 0.08 });
+    tr.init().then(function () {
+      var i, loss = 0, x, y, c;
+      for (i = 0; i < 40; i++) {
+        x = new Float32Array(tr.D);
+        y = new Float32Array(tr.HID);
+        for (c = 0; c < tr.D; c++) x[c] = (i + c) % 5 / 5;
+        for (c = 0; c < tr.HID; c++) y[c] = x[c % tr.D] * 0.5;
+        loss = tr.step(x, y);
+      }
+      var bytes = tr.exportTlora();
+      log.textContent = (tr.gpu ? "WebGPU" : "CPU") + " loss " + loss.toFixed(4) + " cartridge " + bytes.length + " bytes";
+    });
+  };
+})();
+</script>
+</body>
+</html>

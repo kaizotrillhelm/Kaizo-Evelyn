@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evelyn Affect &amp; Pragmatics Lab (100% Offline, Zero Node)</title>
+<style>
+  body { font-family: monospace; background: #101419; color: #e6edf3; margin: 0 auto; padding: 14px; max-width: 900px; }
+  h2 { color: #58d68d; margin: 0 0 8px 0; }
+  .grid { display: flex; flex-wrap: wrap; gap: 12px; }
+  .card { flex: 1 1 390px; border: 1px solid #2d3846; background: #151b23; padding: 12px; }
+  .bar { margin-bottom: 8px; }
+  .bar > * { margin: 0 6px 6px 0; vertical-align: middle; }
+  button, select, input, textarea { background: #1b232e; color: #e6edf3; border: 1px solid #3c4a5c; padding: 6px 9px; font-family: monospace; }
+  button { cursor: pointer; }
+  button.on { background: #1f6f50; border-color: #58d68d; }
+  textarea { width: 100%; box-sizing: border-box; height: 64px; }
+  canvas { background: #0c1015; border: 1px solid #2b3644; display: block; margin-bottom: 8px; }
+  .hud { padding: 10px; font-size: 14px; font-weight: bold; border: 1px solid #303a46; margin-bottom: 8px; background: #0c1015; }
+  .hud.CONGRUENT { border-color: #58d68d; color: #58d68d; }
+  .hud.POSSIBLE_IRONY { border-color: #f0b429; color: #ffd580; }
+  .hud.POSSIBLE_HESITATION { border-color: #6cb6ff; color: #96d0ff; }
+  .out { white-space: pre-wrap; background: #0b0f14; border: 1px solid #26303d; padding: 9px; min-height: 110px; font-size: 12px; color: #c7f0d8; }
+  .small { font-size: 11px; color: #8b949e; }
+  label.au { display: inline-block; margin: 2px 8px 4px 0; font-size: 12px; cursor: pointer; }
+</style>
+</head>
+<body>
+  <h2>EVELYN // Explicit Emotion Physics &amp; Live Conversation Coach (100% Offline)</h2>
+  <div class="small" style="margin-bottom:10px">Zero cloud, zero recording uploaded, zero mind-reading claims. Breaks social signals into measurable FACS facial action units, live acoustic prosody, per-person Z-score baselines, and honest clarifying scripts.</div>
+
+  <div class="grid">
+    <!-- PANEL 1: INTERACTIVE FACS FACE + LIVE OFFLINE MICROPHONE DSP -->
+    <div class="card">
+      <div class="bar"><strong>1. FACS Face Lab &amp; Live Local Audio DSP</strong></div>
+      <canvas id="faceCv" width="360" height="210"></canvas>
+      <div class="bar">
+        <label class="au"><input type="checkbox" id="au1"> AU1 Inner Brow</label>
+        <label class="au"><input type="checkbox" id="au2"> AU2 Outer Brow</label>
+        <label class="au"><input type="checkbox" id="au4"> AU4 Brow Lower</label>
+        <label class="au"><input type="checkbox" id="au6"> AU6 Eye Crinkle</label>
+        <label class="au"><input type="checkbox" id="au12"> AU12 Smile</label>
+        <label class="au"><input type="checkbox" id="au14"> AU14 Wry Dimple</label>
+        <label class="au"><input type="checkbox" id="au15"> AU15 Lip Down</label>
+        <label class="au"><input type="checkbox" id="au24"> AU24 Lip Press</label>
+      </div>
+      <div class="bar small">
+        Presets:
+        <button id="preWarm">Genuine Smile (AU6+12)</button>
+        <button id="prePolite">Polite Mask (AU12 only)</button>
+        <button id="preWry">Wry/Skeptical (AU14)</button>
+        <button id="preClear">Neutral</button>
+      </div>
+      <hr style="border-color:#26303d">
+      <div class="bar">
+        <button id="micBtn">Start Local Mic DSP</button>
+        <span id="micStat" class="small">Mic idle (100% local browser WebAudio)</span>
+      </div>
+      <div id="prosodyOut" class="small">Pitch: -- Hz | Variance: -- Hz | Pause: -- ms | RMS: --</div>
+    </div>
+
+    <!-- PANEL 2: LIVE TEXT + CROSS-CHANNEL XOR COACH & PER-PERSON CALIBRATION -->
+    <div class="card">
+      <div class="bar"><strong>2. Live Text &amp; Cross-Channel Coach</strong></div>
+      <div class="bar small">
+        Person: <input id="personId" size="10" value="alex">
+        Culture:
+        <select id="cultureSel">
+          <option value="us-casual">US Casual</option>
+          <option value="uk-understatement">UK Understatement</option>
+          <option value="workplace-polite">Workplace Polite</option>
+          <option value="direct-autistic">Direct / Literal</option>
+        </select>
+        Mode:
+        <select id="audSel">
+          <option value="adults">Adults</option>
+          <option value="teens">Teens</option>
+          <option value="kids">Kids</option>
+        </select>
+      </div>
+      <textarea id="msgIn" placeholder="Paste message (e.g. 'Oh, greeeat, the build crashed again.' or 'Sure, if you really want to.')">Sure, we can try it your way if you really want to.</textarea>
+      <div class="bar" style="margin-top:6px">
+        <input id="ctxIn" style="width:55%" placeholder="Optional context (e.g. 'meeting ran late')">
+        <button id="analyzeBtn" class="on">Analyze Clues</button>
+      </div>
+      <div id="hudBox" class="hud CONGRUENT">HUD: READY (Low-Sensory Indicator)</div>
+      <div id="coachOut" class="out">Click "Analyze Clues" (combines your text + FACS toggles + live mic prosody if active).</div>
+      <div class="bar small" style="margin-top:6px">
+        Calibrate <span id="calName">alex</span>'s baseline:
+        <button id="fbLiteral">Actually Literal</button>
+        <button id="fbIrony">Actually Irony</button>
+        <button id="fbHes">Actually Hesitant</button>
+      </div>
+    </div>
+  </div>
+
+<script src="evelyn_browser_store.js"></script>
+<script src="evelyn_affect_coach.js"></script>
+<script>
+(function () {
+  var AC = EvelynAffectCoach, F = AC.FACS_BITS;
+  var coach = new AC.AffectCoach();
+  var prosody = new AC.ProsodyAnalyzer(16000);
+  var lastInput = null;
+
+  /* Restore saved per-person baselines from IndexedDB vault */
+  EvelynBrowserStore.get("evelyn_affect_baselines_v1", function (e, saved) {
+    if (saved) coach.baselines.people = saved;
+  });
+
+  function el(id) { return document.getElementById(id); }
+
+  function currentFacsMask() {
+    var m = 0;
+    if (el("au1").checked) m |= F.AU1;
+    if (el("au2").checked) m |= F.AU2;
+    if (el("au4").checked) m |= F.AU4;
+    if (el("au6").checked) m |= F.AU6;
+    if (el("au12").checked) m |= F.AU12;
+    if (el("au14").checked) m |= F.AU14;
+    if (el("au15").checked) m |= F.AU15;
+    if (el("au24").checked) m |= F.AU24;
+    return m;
+  }
+
+  /* Procedural FACS Action-Unit face canvas (zero external assets, instant visual feedback!) */
+  function drawFace() {
+    var cv = el("faceCv"), g = cv.getContext("2d"), m = currentFacsMask();
+    g.clearRect(0, 0, cv.width, cv.height);
+    var cx = 180, cy = 105;
+
+    /* Head oval */
+    g.strokeStyle = "#58d68d"; g.lineWidth = 2;
+    g.beginPath(); g.ellipse(cx, cy, 68, 84, 0, 0, Math.PI * 2); g.stroke();
+
+    /* Brows (AU1 inner raise, AU2 outer raise, AU4 lower/furrow) */
+    var inY = (m & F.AU1) ? -8 : 0, outY = (m & F.AU2) ? -7 : 0, furY = (m & F.AU4) ? 7 : 0;
+    g.strokeStyle = "#e6edf3"; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(cx - 42, cy - 30 + outY + furY * 0.4); g.lineTo(cx - 12, cy - 32 + inY + furY); g.stroke();
+    g.beginPath(); g.moveTo(cx + 12, cy - 32 + inY + furY); g.lineTo(cx + 42, cy - 30 + outY + furY * 0.4); g.stroke();
+
+    /* Eyes + AU6 cheek-raise / crow's-feet crinkle */
+    var eyeH = (m & F.AU6) ? 6 : 11;
+    g.fillStyle = "#b7f5d2";
+    g.beginPath(); g.ellipse(cx - 26, cy - 12, 11, eyeH, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(cx + 26, cy - 12, 11, eyeH, 0, 0, Math.PI * 2); g.fill();
+    if (m & F.AU6) {
+      g.strokeStyle = "#ffd580"; g.lineWidth = 1.5;
+      /* Lower eyelid cheek push + eye crinkle lines */
+      g.beginPath(); g.arc(cx - 26, cy - 2, 14, Math.PI * 1.15, Math.PI * 1.85); g.stroke();
+      g.beginPath(); g.arc(cx + 26, cy - 2, 14, Math.PI * 1.15, Math.PI * 1.85); g.stroke();
+      g.beginPath(); g.moveTo(cx - 42, cy - 12); g.lineTo(cx - 50, cy - 15); g.moveTo(cx - 42, cy - 8); g.lineTo(cx - 50, cy - 6); g.stroke();
+      g.beginPath(); g.moveTo(cx + 42, cy - 12); g.lineTo(cx + 50, cy - 15); g.moveTo(cx + 42, cy - 8); g.lineTo(cx + 50, cy - 6); g.stroke();
+    }
+
+    /* Mouth (AU12 smile, AU14 unilateral wry corner, AU15 frown, AU24 pressed lips) */
+    var lY = cy + 36, rY = cy + 36, midY = cy + 38;
+    if (m & F.AU12) { lY -= 12; rY -= 12; midY += 4; }
+    if (m & F.AU14) { rY -= 9; lY += 2; }
+    if (m & F.AU15) { lY += 10; rY += 10; midY -= 4; }
+    g.strokeStyle = (m & F.AU24) ? "#ff9e80" : "#58d68d";
+    g.lineWidth = (m & F.AU24) ? 5 : 3;
+    g.beginPath();
+    g.moveTo(cx - 28, lY);
+    g.quadraticCurveTo(cx, midY, cx + 28, rY);
+    g.stroke();
+
+    var dec = AC.decodeFacsMask(m);
+    g.fillStyle = "#8b949e"; g.font = "11px monospace";
+    g.fillText(dec.clues.length ? dec.clues[0].slice(0, 52) : "Neutral face (toggle AUs below)", 10, 200);
+  }
+
+  ["au1","au2","au4","au6","au12","au14","au15","au24"].forEach(function (id) { el(id).onchange = drawFace; });
+  function setPreset(ids) {
+    ["au1","au2","au4","au6","au12","au14","au15","au24"].forEach(function (id) { el(id).checked = ids.indexOf(id) >= 0; });
+    drawFace();
+  }
+  el("preWarm").onclick = function () { setPreset(["au6", "au12"]); };
+  el("prePolite").onclick = function () { setPreset(["au12"]); };
+  el("preWry").onclick = function () { setPreset(["au14"]); };
+  el("preClear").onclick = function () { setPreset([]); };
+  drawFace();
+
+  /* Live 100%-offline browser microphone WebAudio YIN pitch + pause DSP */
+  var audioCtx = null, micStream = null, micNode = null, micOn = false;
+  el("micBtn").onclick = function () {
+    if (micOn) {
+      if (micNode) micNode.disconnect();
+      if (micStream) micStream.getTracks().forEach(function (t) { t.stop(); });
+      if (audioCtx) audioCtx.close();
+      micOn = false; el("micBtn").textContent = "Start Local Mic DSP"; el("micBtn").className = "";
+      el("micStat").textContent = "Mic stopped";
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      el("micStat").textContent = "Microphone API unavailable in this browser";
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var ACtx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new ACtx();
+      prosody = new AC.ProsodyAnalyzer(audioCtx.sampleRate);
+      micStream = stream;
+      var src = audioCtx.createMediaStreamSource(stream);
+      micNode = audioCtx.createScriptProcessor(1024, 1, 1);
+      micNode.onaudioprocess = function (ev) {
+        var pcm = ev.inputBuffer.getChannelData(0);
+        prosody.pushFrame(pcm);
+        var sum = prosody.summarizeUtterance();
+        el("prosodyOut").textContent = "Pitch: " + sum.meanHz + " Hz | Var: " + sum.stdHz + " Hz | Slope: " + sum.slopeHz + " Hz | Pause: " + sum.pauseMs + " ms | RMS: " + sum.meanRms;
+      };
+      src.connect(micNode); micNode.connect(audioCtx.destination);
+      micOn = true; el("micBtn").textContent = "Stop Local Mic DSP"; el("micBtn").className = "on";
+      el("micStat").textContent = "Live DSP active (0 bytes leave device)";
+    }).catch(function (err) {
+      el("micStat").textContent = "Mic permission declined: " + err.message;
+    });
+  };
+
+  function runAnalysis() {
+    var pid = el("personId").value.replace(/^\s+|\s+$/g, "") || "default";
+    el("calName").textContent = pid;
+    var pSum = prosody.summarizeUtterance();
+    lastInput = {
+      personId: pid,
+      culturalPack: el("cultureSel").value,
+      audience: el("audSel").value,
+      text: el("msgIn").value,
+      contextText: el("ctxIn").value,
+      facsMask: currentFacsMask(),
+      prosody: pSum.voicedFrames > 2 ? pSum : null
+    };
+    var r = coach.analyze(lastInput);
+    var hb = el("hudBox");
+    hb.className = "hud " + r.hud;
+    hb.textContent = "HUD: " + r.hud + " — " + r.summary;
+    var lines = ["OBSERVABLE CLUES:"];
+    if (!r.clues.length) lines.push("  (none — channels align with baseline)");
+    for (var i = 0; i < r.clues.length; i++) lines.push("  - " + r.clues[i]);
+    lines.push("\nHONEST HYPOTHESES (never certainties):");
+    for (i = 0; i < r.hypotheses.length; i++) lines.push("  - " + Math.round(r.hypotheses[i].prob * 100) + "%: " + r.hypotheses[i].label);
+    lines.push("\nSUGGESTED CLARIFYING SCRIPT:\n  \"" + r.clarifyingScript + "\"");
+    el("coachOut").textContent = lines.join("\n");
+  }
+  el("analyzeBtn").onclick = runAnalysis;
+
+  function feedback(label) {
+    if (!lastInput) runAnalysis();
+    var p = coach.recordFeedback(lastInput.personId, lastInput, label);
+    EvelynBrowserStore.put("evelyn_affect_baselines_v1", coach.baselines.people);
+    el("coachOut").textContent += "\n\n[Calibrated " + p.id + "'s baseline (" + p.samples + " samples saved offline) as '" + label + "']";
+  }
+  el("fbLiteral").onclick = function () { feedback("literal"); };
+  el("fbIrony").onclick = function () { feedback("irony"); };
+  el("fbHes").onclick = function () { feedback("hesitation"); };
+})();
+</script>
+</body>
+</html>

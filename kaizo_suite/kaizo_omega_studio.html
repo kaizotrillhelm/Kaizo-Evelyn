@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' http://127.0.0.1:*; form-action 'none';" />
+<title>Kaizo Evelyn — Omega Unified Offline Sovereign Studio</title>
+<style>
+  :root { --bg:#070b12; --card:#101827; --bd:#23344f; --fg:#eef4ff; --mut:#91a8cd; --acc:#4ef2c2; --warn:#ffb84d; --red:#ff5a70; }
+  * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--fg); padding:14px; }
+  h1,h2,h3 { margin:0 0 8px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  .mode-btn { background:var(--card); color:var(--mut); border:1px solid var(--bd); border-radius:999px; padding:7px 14px; cursor:pointer; font-weight:700; font-size:13px; }
+  .mode-btn.active { background:var(--acc); color:#041510; border-color:var(--acc); }
+  .view { display:none; margin-top:12px; }
+  .view.active { display:grid; grid-template-columns:repeat(auto-fit,minmax(350px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:14px; }
+  input,select,textarea,button { background:#0a0f1a; color:var(--fg); border:1px solid var(--bd); border-radius:8px; padding:8px 11px; font-size:13.5px; }
+  button { cursor:pointer; font-weight:600; }
+  button.primary { background:var(--acc); color:#041510; border-color:var(--acc); }
+  button.warn { background:var(--warn); color:#1f1300; border-color:var(--warn); }
+  button.chip { font-size:12px; padding:5px 9px; background:#17243a; }
+  .pill { font-size:11px; padding:3px 9px; border-radius:999px; background:#16243a; color:var(--acc); border:1px solid var(--bd); }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:11.5px; color:#b8d4ff; white-space:pre-wrap; word-break:break-word; }
+  canvas { background:#04070d; border:1px solid var(--bd); border-radius:8px; }
+</style>
+</head>
+<body>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1 style="font-size:20px">🌌 Kaizo Evelyn — Omega Master Sovereign Studio</h1>
+      <div class="mono" id="statusLine">100% Offline • CSP Air-Gapped • 12-Core Pantheon + Coupled Swarm + Fortress Shield</div>
+    </div>
+    <div class="row">
+      <button class="mode-btn" data-view="vCalm">🌱 1. Calm Companion</button>
+      <button class="mode-btn active" data-view="vEveryday">✨ 2. Everyday, Main-Street &amp; Cinema</button>
+      <button class="mode-btn" data-view="vEngineer">⚙️ 3. 12-Core Bare-Metal Engineer</button>
+    </div>
+  </div>
+
+  <!-- PERSONA VIEW 1: ZERO-CLUTTER CALM 1-STEP COMPANION (TaTerToT #12 + Evelyn #4) -->
+  <section id="vCalm" class="view">
+    <div class="card" style="grid-column:1/-1;max-width:760px;margin:0 auto;width:100%">
+      <h2 id="calmHdr" style="color:var(--acc)">🌱 Calm Step-by-Step Helper</h2>
+      <div class="row">
+        <input id="calmPrompt" value="First disconnect the power plug; subsequently verify the filter is cool; then rinse with clean water." style="flex:1;font-size:16px" />
+        <button id="btnCalmGo" class="primary" style="font-size:16px">Help Me Step-by-Step</button>
+      </div>
+      <div id="calmBigCard" style="font-size:23px;line-height:1.45;padding:22px;margin:14px 0;background:#09141e;border:2px solid var(--acc);border-radius:14px"></div>
+      <div class="row">
+        <button id="btnNextStep" class="primary" style="font-size:18px;padding:16px;flex:1">✅ Done — Next Step</button>
+        <button id="btnScamCheck" class="warn" style="font-size:18px;padding:16px;flex:1">🛡️ Someone Asked for Money/PIN</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PERSONA VIEW 2: UNIFIED EVERYDAY MAGIC CANVAS, MAIN-STREET SHOPS & BOOK CINEMA -->
+  <section id="vEveryday" class="view active">
+    <div class="card">
+      <h3>Ask Anything (Auto-Routes Across All 12 Pantheon Cores)</h3>
+      <div class="row">
+        <input id="askIn" placeholder="Ask about tires, pizza dough, auto glass, lyrics, survival, coding, or paste a book..." style="flex:1" />
+        <button id="btnAsk" class="primary">Ask</button>
+      </div>
+      <div class="row">
+        <button class="chip" data-q="Check tire 225 65 17 with DOT code 1414">Tire Shop DOT Gate</button>
+        <button class="chip" data-q="16 inch pizza dough and 48 hour ferment for 250 pies">Pizza Parlor</button>
+        <button class="chip" data-q="Star break windshield at 55F with ADAS camera">Auto Glass Van</button>
+        <button class="chip" data-q="Bodega scratch-off lotto start 10 end 60 price 5 paid 80 drawer 170">Bodega Lotto</button>
+        <button class="chip" data-q="Brother collapsed inside grain silo pit climbing in to rescue">Survival Hard Gate</button>
+        <button class="chip" data-q="Animate a verified auto-repair clip with clinical shock warnings + dual 16:9/9:16 export">Cross-Domain Swarm</button>
+      </div>
+      <pre id="askOut" class="mono" style="max-height:245px;overflow:auto;margin-top:8px"></pre>
+    </div>
+
+    <div class="card">
+      <h3>Live Verbatim Book-to-24fps Cinema (PBR ↔ Painterly)</h3>
+      <div class="row">
+        <select id="cineStyle">
+          <option value="photoreal_pbr">Photorealistic PBR</option>
+          <option value="painterly_oil">Painterly Impasto Oil</option>
+          <option value="graphic_ink">Stark Graphic Ink</option>
+        </select>
+        <button id="btnCineStep" class="primary">🎬 Render Next Frame (PLL Locked)</button>
+      </div>
+      <div class="row" style="justify-content:space-around">
+        <canvas id="c16" width="160" height="90" style="width:240px;height:135px"></canvas>
+        <canvas id="c9" width="72" height="128" style="width:90px;height:160px"></canvas>
+      </div>
+      <div id="cineCap" class="mono" style="margin-top:6px"></div>
+    </div>
+  </section>
+
+  <!-- PERSONA VIEW 3: 12-CORE BARE-METAL ENGINEER, STATIC RECOMPILER & FORTRESS AUDIT -->
+  <section id="vEngineer" class="view">
+    <div class="card">
+      <h3>Master Omega Verification Scorecard (All Layers)</h3>
+      <div class="row">
+        <button id="btnVerifyOmega" class="primary">✅ Run Complete Omega Audit</button>
+        <button id="btnSensorTest" class="warn">🔇 Test Zero-Retain Privacy Sentinel</button>
+      </div>
+      <pre id="omegaOut" class="mono" style="max-height:270px;overflow:auto"></pre>
+    </div>
+
+    <div class="card">
+      <h3>Static Binary Recompiler &amp; Coupled 95MB Crossbar</h3>
+      <div class="row">
+        <button id="btnRecompTest" class="primary">⚡ Test VU128 + PPC + Desktop BOLT</button>
+        <button id="btnCrossTest" class="warn">⚔️ Run 3-Loop Coupled Crossbar</button>
+      </div>
+      <pre id="engOut" class="mono" style="max-height:270px;overflow:auto"></pre>
+    </div>
+  </section>
+
+<!-- Load Full Zero-Dependency Local Suite -->
+<script src="./tmath_core.js"></script>
+<script src="./tvec_tsynth.js"></script>
+<script src="./tstream_engine.js"></script>
+<script src="./domain_alus_complete.js"></script>
+<script src="./extra_engines_and_alus.js"></script>
+<script src="./party_matrix_core.js"></script>
+<script src="./kaizo_feature_registry.js"></script>
+<script src="./kaizo_chat_bridge.js"></script>
+<script src="./gap1_realtime_creative.js"></script>
+<script src="./gap2_cinema_pbr.js"></script>
+<script src="./gap3_repair_rag.js"></script>
+<script src="./gap4_quartet_and_resilience.js"></script>
+<script src="./gap5_autoresearch_videogame.js"></script>
+<script src="./gap6_complete_universe.js"></script>
+<script src="./gap7_survival_pedagogy_sentinel.js"></script>
+<script src="./gap8_recomp_and_book_cinema.js"></script>
+<script src="./gap9_sync_and_guards.js"></script>
+<script src="./gap10_alien_cs_retro_to_modern.js"></script>
+<script src="./pantheon12_mainstreet_swarm.js"></script>
+<script src="./swarm_crossbar_and_shelf.js"></script>
+<script src="./kaizo_security_shield.js"></script>
+<script src="./device_bastion.js"></script>
+<script src="./online_sentinel.js"></script>
+<script src="./omega_hardening_patch.js"></script>
+<script src="./kaizo_titanium_core.js"></script>
+<script src="./kaizo_hyperbus_webgpu.js"></script>
+<script src="./kaizo_chrono_engine.js"></script>
+<script src="./kaizo_omega_master.js"></script>
+<script>
+(function () {
+  var ctrl = window.KaizoOmega.createOmegaController(), S = ctrl.suite;
+  var calmSteps = [], calmPos = 0, audioSampleCursor = 0;
+  function $(id) { return document.getElementById(id); }
+
+  document.querySelectorAll('.mode-btn').forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll('.mode-btn').forEach(function (x) { x.classList.remove('active'); });
+      document.querySelectorAll('.view').forEach(function (v) { v.classList.remove('active'); });
+      b.classList.add('active'); $(b.dataset.view).classList.add('active');
+    };
+  });
+
+  /* Calm Companion View */
+  function startCalm(txt) {
+    var r = ctrl.askOmega(txt, 'calm_companion').output;
+    calmSteps = r.allSimplifiedSteps || [r.stepText];
+    calmPos = 0;
+    $('calmHdr').textContent = r.groundingBanner;
+    $('calmBigCard').textContent = r.stepText;
+    $('calmBigCard').style.borderColor = r.scamBlocked ? '#ff5a70' : '#4ef2c2';
+  }
+  $('btnCalmGo').onclick = function () { startCalm($('calmPrompt').value); };
+  $('btnScamCheck').onclick = function () { startCalm('Someone called asking me to buy a gift card and read my secret PIN'); };
+  $('btnNextStep').onclick = function () {
+    if (calmPos + 1 < calmSteps.length) {
+      calmPos++;
+      $('calmHdr').textContent = 'Step ' + (calmPos + 1) + ' of ' + calmSteps.length;
+      $('calmBigCard').textContent = calmSteps[calmPos];
+    } else $('calmHdr').textContent = 'All Steps Complete!';
+  };
+
+  /* Everyday & Main-Street View */
+  function runAsk(q) {
+    var txt = q || $('askIn').value;
+    $('askOut').textContent = JSON.stringify(ctrl.askOmega(txt, 'everyday'), null, 2);
+  }
+  $('btnAsk').onclick = function () { runAsk(); };
+  $('askIn').onkeydown = function (e) { if (e.key === 'Enter') runAsk(); };
+  document.querySelectorAll('.chip').forEach(function (c) { c.onclick = function () { runAsk(c.dataset.q); }; });
+
+  /* Audio-Crystal PLL Book Cinema Preview */
+  var bookPlan = S.Gap8 ? S.Gap8.VerbatimBookCinemaEngine.parseBookToScenePlan('\\c 1\n\\v 1 In the beginning darkness was upon the face of the deep and the waters moved.\n\\v 3 And there was light across the morning horizon.') : null;
+  function stepCinema() {
+    if (!bookPlan || !S.Gap8) return;
+    audioSampleCursor += 4000; /* Exact 2 samples-of-frames @ 48kHz PLL */
+    var pll = S.Gap9 ? S.Gap9.AudioClockPLL.sampleToExactFrame(audioSampleCursor, 48000, 24) : { frameIdx: 0 };
+    var beat = bookPlan.scenes[Math.floor(pll.frameIdx / 48) % bookPlan.scenes.length];
+    var fIdx = pll.frameIdx % 48, st = $('cineStyle').value;
+    var rH = S.Gap8.VerbatimBookCinemaEngine.renderBeatFrameRGBA(beat, fIdx, 160, 90, st, '16:9');
+    var iH = $('c16').getContext('2d').createImageData(160, 90); iH.data.set(rH); $('c16').getContext('2d').putImageData(iH, 0, 0);
+    var rV = S.Gap8.VerbatimBookCinemaEngine.renderBeatFrameRGBA(beat, fIdx, 72, 128, st, '9:16');
+    var iV = $('c9').getContext('2d').createImageData(72, 128); iV.data.set(rV); $('c9').getContext('2d').putImageData(iV, 0, 0);
+    $('cineCap').textContent = '[' + beat.ref + ' | PLL Frame #' + pll.frameIdx + ' | Drift=0.000ms] ' + beat.verbatimText;
+  }
+  $('btnCineStep').onclick = stepCinema;
+  $('cineStyle').onchange = stepCinema;
+
+  /* Bare-Metal Engineer View */
+  $('btnVerifyOmega').onclick = function () { $('omegaOut').textContent = JSON.stringify(ctrl.verifyOmega(), null, 2); };
+  $('btnSensorTest').onclick = function () {
+    if (!S.Gap7) return;
+    var sent = new S.Gap7.EphemeralPrivacySentinel('MODE_1_SENTINEL'), pcm = new Float32Array(640);
+    for (var i = 0; i < 640; i++) pcm[i] = Math.sin((2 * Math.PI * 3100 * i) / 16000) * 0.85;
+    $('omegaOut').textContent = JSON.stringify(sent.processAudioFrameZeroRetain(pcm, 16000), null, 2);
+  };
+  $('btnRecompTest').onclick = function () {
+    if (!S.Gap8) return;
+    $('engOut').textContent = JSON.stringify({
+      vu128NonIeee: S.Gap8.StaticRecompilerSuite.recompileGuestBlock('MIPS_VU128'),
+      ppcBigEndian: S.Gap8.StaticRecompilerSuite.recompileGuestBlock('PPC_BE64'),
+      ownedAppBolt: S.Gap8.StaticRecompilerSuite.optimizeOwnedDesktopBinary({ format:'PE64', hasDrmOrAntiCheat:false, blocks:[{id:'hot',count:900000,bytes:14000}] })
+    }, null, 2);
+  };
+  $('btnCrossTest').onclick = function () {
+    if (!S.SwarmV9) return;
+    $('engOut').textContent = JSON.stringify(S.SwarmV9.CoupledSwarmCrossbar.runDeliberation([
+      { core:'Phillips++', subExpert:'arch_95m', mb:95, chip:'gpu:0', authority0to1:0.88 },
+      { core:'Walker',     subExpert:'bin_95m',  mb:95, chip:'gpu:1', authority0to1:0.90 },
+      { core:'Sally',      subExpert:'lit_95m',  mb:95, chip:'cpu',   authority0to1:0.65 },
+      { core:'Aegis',      subExpert:'ward_20m', mb:20, chip:'cpu_l3',authority0to1:1.00, vetoTaint:true }
+    ]), null, 2);
+  };
+
+  startCalm($('calmPrompt').value);
+  runAsk('16 inch pizza dough and 48 hour ferment for 250 pies');
+  stepCinema();
+  $('btnVerifyOmega').click();
+  $('btnRecompTest').click();
+})();
+</script>
+</body>
+</html>

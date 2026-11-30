@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evelyn Neuro-Symbolic Syntax Reasoner Test (Zero Node)</title>
+<style>
+  body { font-family: monospace; background: #0e1217; color: #e6edf3; padding: 16px; max-width: 880px; margin: auto; }
+  h2 { color: #58d68d; margin-top: 0; }
+  button { background: #1f6f50; color: #fff; border: 1px solid #58d68d; padding: 8px 14px; font-family: monospace; cursor: pointer; }
+  pre { background: #090c10; border: 1px solid #303a46; padding: 14px; white-space: pre-wrap; line-height: 1.45; }
+</style>
+</head>
+<body>
+  <h2>Evelyn Tiny-Model Syntax Reasoner (Zero Node / Zero External LLM)</h2>
+  <button id="runBtn">Ingest Brand-New API Manuals &amp; Reason</button>
+  <pre id="out">Click to feed Evelyn two manuals for a fictional API (LumenFX v1 &amp; v2) and watch her induce its syntax, mask out illegal tokens during KV3G beam search, verify arg counts + lifecycle hooks, and self-distill into ContinualEchoTrainer.</pre>
+
+<script src="evelyn_core.js"></script>
+<script src="evelyn_stream.js"></script>
+<script src="evelyn_lock_ring.js"></script>
+<script src="evelyn_roy3.js"></script>
+<script src="evelyn_train.js"></script>
+<script src="evelyn_turbo.js"></script>
+<script src="evelyn_manual_forge.js"></script>
+<script src="evelyn_continual_train.js"></script>
+<script src="evelyn_syntax_reasoner.js"></script>
+<script>
+(function () {
+  var out = document.getElementById("out"), passed = 0, failed = 0;
+  function say(s) { out.textContent += s + "\n"; }
+  function ok(name, cond, detail) {
+    if (cond) { passed++; say("  PASS: " + name + (detail ? " (" + detail + ")" : "")); }
+    else { failed++; say("  FAIL: " + name + (detail ? " -> " + detail : "")); }
+  }
+
+  document.getElementById("runBtn").onclick = function () {
+    passed = 0; failed = 0;
+    out.textContent = "Testing Neuro-Symbolic Syntax Induction + Logit-Masked KV3G Beam Search...\n\n";
+
+    var forge = new EvelynManualForge.ManualForge({ lang: "javascript", apiName: "LumenFX" });
+    forge.ingestBook([
+      "# LumenFX v1 Basics",
+      "Use LumenFX.drawQuad(x, y, color) to paint a rectangle.",
+      "```js\nLumenFX.drawQuad(0, 0, 0xff0000);\n```"
+    ].join("\n"), { title: "LumenFX v1", version: 1, priority: 1 });
+
+    forge.ingestBook([
+      "# LumenFX v2 Reference",
+      "LumenFX.drawQuad is deprecated; use LumenFX.pushMesh(mesh, shader, blend) instead.",
+      "Use LumenFX.makeShader(vertexSrc, fragSrc) to compile a pipeline.",
+      "You MUST call LumenFX.present() once at the end of every frame.",
+      "```js\nvar sh = LumenFX.makeShader(vs, fs);\nLumenFX.pushMesh(box, sh, 1);\nLumenFX.present();\n```"
+    ].join("\n"), { title: "LumenFX v2", version: 2, priority: 3 });
+
+    /* 1. Build a tiny Turbo ROY3 model (even BEFORE training!) */
+    var tr = new EvelynTrain.EvelynTrainer({ format: "roy3", D: 32, L: 2, H: 4, HID: 64, VOCAB: 256, CTX: 128, NHEADS: 5, seed: 3 });
+    var m3 = new EvelynRoy3.Roy3Model();
+    m3.loadFromArrayBuffer(tr.exportBinary().buffer);
+    EvelynTurbo.install(m3, { wasmSimd: true, bitSparse: true, gqaKvHeads: 1 });
+
+    var cont = new EvelynContinualTrain.ContinualEchoTrainer({ fromBinary: tr.exportBinary() });
+    var reasoner = new EvelynSyntaxReasoner.TinySyntaxReasoner({ forge: forge, model: m3, continual: cont, beamWidth: 3 });
+    var prof = reasoner.profile;
+
+    ok("1. Induces ';' terminator, '.' nsSep & MUST call LumenFX.present()",
+      prof.stmtEnd === ";" && prof.nsSep === "." && prof.requiredCalls.some(function (r) { return r.symbol === "LumenFX.present"; }),
+      "stmtEnd='" + prof.stmtEnd + "' required=" + prof.requiredCalls.map(function (r) { return r.symbol; }).join(","));
+
+    ok("2. Induces exact arg count for LumenFX.pushMesh(mesh, shader, blend) = 3 args",
+      prof.argCounts["LumenFX.pushMesh"] && prof.argCounts["LumenFX.pushMesh"].min === 3 && prof.argCounts["LumenFX.pushMesh"].max === 3);
+
+    /* 3. Verifier catches arity error + missing lifecycle call + deprecated call */
+    var bad = EvelynSyntaxReasoner.verifyInducedSyntax("LumenFX.drawQuad(1,2,3); LumenFX.pushMesh(box);", prof, forge);
+    ok("3. Catches deprecated call, wrong arg count (got 1, expected 3), and missing present()",
+      !bad.ok && bad.errors.length >= 3, bad.errors.join(" | "));
+
+    /* 4. Live Logit-Masked KV3G Beam Search forces a RANDOM-WEIGHT tiny model to emit a valid v2 method! */
+    var t0 = performance.now();
+    var beamRes = reasoner.beamGenerate("LumenFX.", 16);
+    var msBeam = (performance.now() - t0).toFixed(2);
+    var emitted = beamRes.best.text;
+    var startsValidMethod = prof.validByNs["LumenFX"].some(function (meth) {
+      return emitted.indexOf(meth) === 0 || meth.indexOf(emitted) === 0;
+    });
+    ok("4. Logit-masked KV3G beam search forces ONLY real non-deprecated v2 symbols (" + msBeam + " ms)",
+      startsValidMethod && emitted.indexOf("drawQuad") < 0,
+      "LumenFX." + emitted + " (branches=" + beamRes.best.branchesTaken + ")");
+
+    /* 5. Full Plan -> Synthesize -> Verify -> STaR Self-Distill */
+    var sol = reasoner.solveFromManuals("compile a shader and push a mesh to screen", { runBeam: true });
+    ok("5. Full solveFromManuals produces 100% verified v2 program & self-distills to ReplayBuffer",
+      sol.ok && sol.distilled && sol.code.indexOf("LumenFX.pushMesh") >= 0 && sol.code.indexOf("LumenFX.present()") >= 0 && sol.code.indexOf("drawQuad") < 0,
+      "\n--- Synthesized Verified Code ---\n" + sol.code + "\n---------------------------------");
+
+    say("\n==========================================");
+    say("SYNTAX REASONER SUITE: " + passed + " passed, " + failed + " failed.");
+    say("==========================================");
+  };
+})();
+</script>
+</body>
+</html>

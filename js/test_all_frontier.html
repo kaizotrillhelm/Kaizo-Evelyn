@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evelyn Frontier Systems Verification (Zero Node)</title>
+<style>
+  body { font-family: monospace; background: #0e1217; color: #e6edf3; padding: 16px; max-width: 880px; margin: auto; }
+  h2 { color: #58d68d; margin-top: 0; }
+  button { background: #1f6f50; color: #fff; border: 1px solid #58d68d; padding: 8px 14px; font-family: monospace; cursor: pointer; }
+  pre { background: #090c10; border: 1px solid #303a46; padding: 14px; white-space: pre-wrap; line-height: 1.45; }
+</style>
+</head>
+<body>
+  <h2>Evelyn Frontier Suite (MCP ISA + Neural MMU + BitPlane + HDC World + Affect Coach)</h2>
+  <button id="runBtn">Run All Frontier Tests (Zero Node / file://)</button>
+  <pre id="out">Click to verify MCP opcode FSM masking, Neural MMU KV3G paging, E-Graph rewrites, Bit-Plane ternary compute, 1024-bit HDC encyclopedia compilation, Book Dreaming, YIN audio pitch DSP, FACS decoding, and per-person subtext coaching.</pre>
+
+<script src="evelyn_core.js"></script>
+<script src="evelyn_stream.js"></script>
+<script src="evelyn_lock_ring.js"></script>
+<script src="evelyn_roy3.js"></script>
+<script src="evelyn_train.js"></script>
+<script src="evelyn_turbo.js"></script>
+<script src="evelyn_cartridges.js"></script>
+<script src="evelyn_manual_forge.js"></script>
+<script src="evelyn_continual_train.js"></script>
+<script src="evelyn_mcp_isa.js"></script>
+<script src="evelyn_neural_mmu.js"></script>
+<script src="evelyn_world_hdc.js"></script>
+<script src="evelyn_affect_coach.js"></script>
+<script>
+(function () {
+  var out = document.getElementById("out"), passed = 0, failed = 0;
+  function say(s) { out.textContent += s + "\n"; }
+  function ok(name, cond, detail) {
+    if (cond) { passed++; say("  PASS: " + name + (detail ? " (" + detail + ")" : "")); }
+    else { failed++; say("  FAIL: " + name + (detail ? " -> " + detail : "")); }
+  }
+
+  document.getElementById("runBtn").onclick = function () {
+    passed = 0; failed = 0;
+    out.textContent = "Running All Frontier Modules (0 Node, 0 Python, 0 cloud)...\n\n";
+
+    var tr = new EvelynTrain.EvelynTrainer({ format: "roy3", D: 32, L: 2, H: 4, HID: 64, VOCAB: 256, CTX: 128, NHEADS: 5, seed: 5 });
+    var m3 = new EvelynRoy3.Roy3Model();
+    m3.loadFromArrayBuffer(tr.exportBinary().buffer);
+    EvelynTurbo.install(m3, { wasmSimd: true, bitSparse: true, gqaKvHeads: 1 });
+
+    /* 1. MCP ISA + Workspace PathTrie FSM Logit Masking */
+    var isa = new EvelynMcpIsa.McpIsaTable();
+    isa.compileTools([
+      { name: "fs_read", description: "Read a workspace file", inputSchema: { properties: { path: { type: "string", format: "path" }, mode: { enum: ["utf8", "hex"] } }, required: ["path"] } },
+      { name: "git_status", description: "Check repository status", inputSchema: { properties: {} } }
+    ]);
+    var trie = new EvelynMcpIsa.PathTrie(["src/scene.js", "src/physics.js", "README.md"]);
+    var mcp = new EvelynMcpIsa.McpIsaDispatcher({ isa: isa, pathTrie: trie, model: m3 });
+    var rpc = mcp.planCall("read file in workspace");
+    ok("1. MCP ISA FSM forces 100% real workspace file path & legal enum even on untrained ROY3",
+      rpc.params.name === "fs_read" && trie.paths.indexOf(rpc.params.arguments.path) >= 0 && (rpc.params.arguments.mode === "utf8" || rpc.params.arguments.mode === "hex"),
+      JSON.stringify(rpc.params));
+
+    /* 2. Neural MMU Paging + E-Graph Optimizer + Bit-Plane Ternary Compute */
+    var forge = new EvelynManualForge.ManualForge({ lang: "javascript", apiName: "AudioKit" });
+    forge.ingestBook("# Audio\nUse AudioKit.playCue(id, gain) to trigger sound.", { title: "Audio", version: 1, priority: 2 });
+    var mmu = new EvelynNeuralMMU.NeuralMMU({ model: m3, forge: forge, maxPages: 4 });
+    var sw1 = mmu.swapTo("AudioKit.playCue"), sw2 = mmu.swapTo("AudioKit.playCue");
+    ok("2. NeuralMMU handles Page Fault once, then hits L2 KV3G cache on second swap", sw1.faulted === true && sw2.faulted === false && mmu.stats.hits === 1);
+
+    var eg = EvelynNeuralMMU.optimizeWithEGraph("if (Math.sqrt(dx2) < rad) return Math.pow(v, 2) / 2;");
+    ok("3. E-Graph rewrites sqrt/pow/div into fast CPU code", eg.code.indexOf("Math.sqrt") < 0 && eg.code.indexOf("Math.pow") < 0 && eg.rewritesApplied.length >= 3, eg.code);
+
+    var bp = EvelynNeuralMMU.packBitPlaneTernary(m3.wq[0]);
+    var xVec = new Float32Array(32), yVec = new Float32Array(32);
+    for (var i = 0; i < 32; i++) xVec[i] = (i % 3) - 1;
+    EvelynNeuralMMU.matvecBitPlane(bp, xVec, yVec);
+    ok("4. Bit-Plane Ternary (32 weights/popcnt, 0 multiplies) produces valid finite output", isFinite(yVec[0]) && bp.pos.length === 32);
+
+    /* 3. 1,024-Bit HDC + Encyclopedia Compiler + Concept Factorizer + Book Dreamer */
+    var comp = new EvelynWorldHdc.EncyclopediaCompiler();
+    comp.ingestArticle("Roman Aqueduct", "Roman aqueducts used tiered sandstone arches with a gentle slope of 0.02 to carry water by gravity.");
+    comp.ingestArticle("Water Optics", "Water has a refractive index of 1.33 and causes wet specular reflections.");
+    comp.ingestArticle("Sunset Sky", "At sunset the low sun creates warm amber light and soft mist.");
+    var cStats = comp.compile();
+    var bound = comp.hdc.bind(comp.hdc.vec("SURFACE"), comp.hdc.vec("WET"));
+    var sceneHv = comp.hdc.bundle([bound, comp.hdc.bind(comp.hdc.vec("LIGHT"), comp.hdc.vec("SUNSET"))]);
+    var unbound = comp.hdc.nearest(comp.hdc.bind(sceneHv, comp.hdc.vec("SURFACE")), ["wet", "dry", "sunset", "metal"]);
+    ok("5. 1,024-bit HDC bind/bundle/unbind recovers 'wet' from superposed Scene-HV", unbound.name === "wet" && unbound.similarity > 0.65, JSON.stringify(unbound));
+
+    var built = EvelynWorldHdc.factorizeAndCompileScene(comp, "Build a 3D Roman aqueduct carrying water at sunset");
+    var vidCheck = EvelynCartridges.verifyVideoCode(built.code);
+    ok("6. Encyclopedia -> Concept Factorizer -> deterministic headless buildScene(THREE) passes verifyVideoCode",
+      vidCheck.ok && built.ir.ior === 1.33 && built.ir.structure === "arcade", "concepts=" + built.groundedConcepts.join(","));
+
+    var dreamer = new EvelynWorldHdc.BookDreamer({ compiler: comp });
+    var dr = dreamer.dreamOnce();
+    ok("7. Idle BookDreamer synthesizes & verifies a cross-book creation", dr && dr.ok === true, dr.prompt);
+
+    /* 4. Autistic-Friendly Explicit Emotion & Subtext Coach (YIN Pitch DSP + FACS + Per-Person Z-Score + XOR) */
+    /* Generate a clean 200 Hz synthetic voice frame (1024 samples @ 16 kHz) */
+    var pcm = new Float32Array(1024);
+    for (i = 0; i < 1024; i++) pcm[i] = 0.5 * Math.sin(2 * Math.PI * 200 * i / 16000);
+    var yin = EvelynAffectCoach.estimatePitchYin(pcm, 16000);
+    ok("8. Offline YIN Audio Prosody DSP detects exact 200 Hz voice pitch", yin.voiced && Math.abs(yin.hz - 200) < 1.5, yin.hz + " Hz");
+
+    var facsPolite = EvelynAffectCoach.decodeFacsMask(EvelynAffectCoach.FACS_BITS.AU12);
+    var facsWarm = EvelynAffectCoach.decodeFacsMask(EvelynAffectCoach.FACS_BITS.AU6 | EvelynAffectCoach.FACS_BITS.AU12);
+    ok("9. FACS Bitmask separates polite smile (AU12) from warm Duchenne smile (AU6+AU12)", facsPolite.masked === true && facsWarm.masked === false && facsWarm.valence === 1);
+
+    var coach = new EvelynAffectCoach.AffectCoach();
+    /* Establish Alex's personal baseline (usually warm, no trailing periods, ~40 chars) */
+    coach.baselines.observe("alex", "Hey that sounds awesome let's definitely do that!", { voicedFrames: 10, meanHz: 180, stdHz: 26, pauseMs: 250 });
+    coach.baselines.observe("alex", "Totally agree with your idea, see you at five!", { voicedFrames: 10, meanHz: 185, stdHz: 24, pauseMs: 280 });
+    coach.baselines.observe("alex", "Sounds great to me, thanks for checking in!", { voicedFrames: 10, meanHz: 178, stdHz: 28, pauseMs: 260 });
+
+    /* Now test cross-channel mismatch: positive words + flat pitch + 1.1s pause + polite AU12-only smile */
+    var resIrony = coach.analyze({
+      personId: "alex", text: "Oh, greeeat, the server crashed again.", contextText: "deploy",
+      prosody: { voicedFrames: 12, meanHz: 160, stdHz: 4, slopeHz: -5, pauseMs: 900 }
+    });
+    var resHes = coach.analyze({
+      personId: "alex", text: "Fine.", facsMask: EvelynAffectCoach.FACS_BITS.AU12,
+      prosody: { voicedFrames: 8, meanHz: 165, stdHz: 14, slopeHz: -3, pauseMs: 1100 }
+    });
+    ok("10. Cross-Channel XOR Coach detects irony & hesitation with honest probabilities + clarifying scripts",
+      resIrony.hud === "POSSIBLE_IRONY" && resHes.hud === "POSSIBLE_HESITATION" && resHes.hypotheses.length >= 2 && resHes.clarifyingScript.length > 10,
+      "irony=" + resIrony.hud + " | hes=" + resHes.hud + " (" + resHes.clues.length + " clues)");
+
+    say("\n==========================================");
+    say("FRONTIER SUITE COMPLETE: " + passed + " passed, " + failed + " failed.");
+    say("==========================================");
+  };
+})();
+</script>
+</body>
+</html>

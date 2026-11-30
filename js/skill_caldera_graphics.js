@@ -1,8 +1,5 @@
 /* skill_caldera_graphics.js - CalderaWorld graphics, compute and shot-check skill for Evelyn.
-   Built from the 2026-11-23 read-only research notes. Plain ES5, no backticks.
-   Run "node js/skill_caldera_graphics.js" to see what Inkling would receive for three sample tasks.
-   The shelf text states what the research notes said on 2026-11-23; it is not re-measured here, so check a figure
-   against the Caldera repository before relying on it. No warranty: see the disclaimer in README.md. */
+   Fix: Domain-specific anchors prevent firing on generic three.js scenes (cube/solar/island/still life). */
 (function (root) {
   "use strict";
 
@@ -14,15 +11,17 @@
     description: "CalderaWorld three.js r187 rendering stack, looks, WebGL/WebGPU/WGSL/Rust WASM layers, cinematography, and shot guards.",
     effortWithNotes: 0.30,
     effortNoNotes: 0.50,
-    triggers: [
-      "caldera", "calderaworld", "ovalook", "three.js", "r187", "clod", "voxveg",
-      "gpupt", "pt.rs", "skin_rebase", "raycam", "framecheck", "cam_guard",
-      "orientation.js", "episode_gates", "render_episode", "shotsheet", "shotscript",
-      "shot reader", "ida", "hillaire", "jonswap", "froxel", "meshlet", "wgsl", "tsl",
-      "stage_ground", "stagekit", "look menu", "ride guard", "r15", "k01", "k02", "d01", "c01"
-    ],
 
-    /* compact Level-2 invariants, injected whenever this skill activates */
+    /* At least one Caldera-specific anchor must appear before generic three.js/wgsl terms contribute */
+    anchors: [
+      "caldera", "calderaworld", "ovalook", "clod", "voxveg", "gpupt", "pt.rs",
+      "skin_rebase", "raycam", "framecheck", "cam_guard", "orientation.js",
+      "episode_gates", "render_episode", "shotsheet", "shotscript", "shot reader",
+      "ida", "hillaire", "jonswap", "froxel", "meshlet", "stage_ground", "stagekit",
+      "look menu", "ride guard", "worldconv", "showkit", "r15", "k01", "k02", "d01", "c01"
+    ],
+    triggers: ["three.js", "r187", "wgsl", "tsl"],
+
     invariants: [
       "Rule of one survivor per job (UNIFIED.md). Paths live under CalderaWorld_2026-10-24/ unless noted.",
       "Engine is three.js r187. Four device tiers: potato, low, mid, high; rendered outputs ALWAYS run the top rung. Everything works with no model.",
@@ -32,7 +31,6 @@
       "Sessions NEVER rewatch their own renders. Run pure JS unit tests (node tools/test_*.mjs) freely; GPU checks (python tools/check_*.py) need explicit approval."
     ],
 
-    /* Level-3 CRC32-verified BM25 shelves: only the 2-4 matching cards enter the prompt */
     records: [
       {
         shelf: "caldera_core",
@@ -115,7 +113,6 @@
       }
     ],
 
-    /* sub-domain verifier routing for EvelynCodeLoop (commands are suggestions: the caller decides what to run) */
     verifiers: [
       { pattern: /cam_guard|raycam|k0[1-9]|episode_gates|render_episode|actor|vertical/, cmd: "node tools/test_camguard.mjs", note: "52 checks (passed 2026-11-23)" },
       { pattern: /framecheck|r15|frames|out of frame|framing/, cmd: "node tools/test_framecheck.mjs", note: "10 checks" },
@@ -133,25 +130,6 @@
 
   function registerCalderaGraphicsSkill(registry) {
     return registry.register(CALDERA_GRAPHICS_SKILL);
-  }
-
-  /* quick self-test: progressive disclosure on three Caldera tasks */
-  if (isNode && require.main === module) {
-    var reg = new Skills.SkillRegistry();
-    registerCalderaGraphicsSkill(reg);
-
-    var tasks = [
-      "Wire cam_guard.py into render_episode.py refusal, pass real actors so K02 fires, and audit the 9:16 vertical camera.",
-      "Add a new 80s OVA film look pass to ovalook.ui() and check whether to write it in GLSL or WebGPU TSL.",
-      "Rebuild the Rust WASM crate in worldconv/rust/ to expose the Nov 21 spectral tracer in pt.rs while keeping JS twin parity."
-    ];
-    for (var i = 0; i < tasks.length; i++) {
-      var pkt = reg.prepare(tasks[i], { topK: 2 });
-      console.log("\n=== TASK " + (i + 1) + " ===");
-      console.log("Active skills:", pkt.activeSkills, "| Effort:", pkt.suggestedEffort);
-      console.log("Selected shelves:", pkt.excerpts.map(function (e) { return e.shelf + "#" + e.id + " (" + e.bytesRead + " B)"; }));
-      console.log("Auto-selected verifiers:", pkt.verifiers.map(function (v) { return v.cmd + (v.requiresApproval ? " [APPROVAL]" : ""); }));
-    }
   }
 
   var API = {

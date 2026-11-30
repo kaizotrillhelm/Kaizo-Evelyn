@@ -1,35 +1,20 @@
-/* evelyn_cascade.js - tiny KV21 subagents and a confidence gate in front of Inkling.
-
-   Tier 0  deterministic Evelyn: a sum, a shelf lookup (under 1 ms, no model)
-   Tier 1  Tiny2Model subagents, each a role primed once and kept as a KV21 snapshot:
-             expander: turns a loose question into shelf keywords
-             router:   says how hard the question is
-           A role costs one memory copy to switch to (importKVCache), then a few letters of generation.
-   Tier 2  Inkling at the effort the router chose, over the excerpts Evelyn found
-   Tier 3  Inkling at high effort
-
-   The confidence of a tiny subagent is the gap between its best and second best next-letter score (read from
-   model.score, no extra exponentials). A subagent whose smallest gap is under marginThreshold is not trusted.
-
-   Plain ES5, no network: the Inkling object is any object with chat(messages, effort, cb).
-
-   Written from a design in an AI Studio chat (see CREDITS.md). Changes made on reading it, each covered by a test in
-   js/test/evelyn_inkling_tests.js: a role cannot be registered on a model with no weights, a sum that divides by zero is
-   left to the model, the library may be a LibraryStore or a MultiShelfLibrary, and a snapshot from a model of another
-   shape is refused (importKVCache checks it). The tiny model here is Evelyn's TNY2, which has no trained weights yet:
-   the tests prove the mechanics with random weights, and what a trained router or expander would decide is untested. */
+/* evelyn_cascade.js - tiny KV21 subagents, ContextLock bit-routing, and confidence gating in front of an LLM.
+   Tier 0    deterministic Evelyn (tryArithmetic via CodeSandbox: 0 ms, 0 tokens)
+   Tier 0.5  optional LockRingPipeline (64-bit ContextLock tumblers + 128-bit BitShelfIndex + Core-1 CRC32 prefetch)
+   Tier 1    Tiny2Model KV21 subagents (expander, router) gated by logit margin (top1 - top2)
+   Tier 2/3  Local LLM at the routed effort (or EffortModel choice) over verified excerpts.
+   Plain ES5, zero dependencies. */
 (function (root) {
   "use strict";
 
   var isNode = (typeof module !== "undefined" && typeof require === "function");
   var E = isNode ? require("./evelyn_core.js") : root.Evelyn;
-  var tryArithmetic = isNode ? require("./evelyn_inkling_agent.js").tryArithmetic : root.EvelynInkling.tryArithmetic;   /* one arithmetic rule for the agent and the cascade */
+  var tryArithmetic = isNode ? require("./evelyn_inkling_agent.js").tryArithmetic : root.EvelynInkling.tryArithmetic;
+  var Omega = null;
+  try { Omega = isNode ? require("./evelyn_omega_core.js") : root.EvelynOmega; } catch (eOmC) { Omega = null; }
+  var Cap = null;
+  try { Cap = isNode ? require("./evelyn_capability_traces.js") : root.EvelynCapabilityTraces; } catch (eCap) { Cap = null; }
 
-  /* ======================================================================
-     1. RUN THE TINY MODEL FROM ITS CURRENT PREFIX AND KEEP THE WEAKEST MARGIN
-     ====================================================================== */
-  /* The model must already hold its prefix (model.kvPrefixLen). Letters of input go in after it, then the end token,
-     then up to maxChars letters come out. margin = best score minus second best score at each step. */
   function thinkWithMargin(model, input, maxChars) {
     if (!model || !model.loaded) throw new Error("thinkWithMargin needs a loaded TNY2 model");
     var clean = E.cleanAscii(input).replace(/\n/g, " ");
@@ -62,12 +47,9 @@
     };
   }
 
-  /* ======================================================================
-     2. KV21 SUBAGENT POOL
-     ====================================================================== */
   function KV21SubagentPool(model) {
     this.model = model;
-    this.snapshots = Object.create(null);   /* role name -> Uint8Array (KV21 bytes) */
+    this.snapshots = Object.create(null);
   }
 
   KV21SubagentPool.prototype.registerRole = function (roleName, prefixPrompt) {
@@ -84,41 +66,74 @@
   KV21SubagentPool.prototype.runRole = function (roleName, query, maxChars) {
     var snap = this.snapshots[roleName];
     if (!snap) throw new Error("Unknown KV21 subagent role: " + roleName);
-    this.model.importKVCache(snap);   /* a memory copy: the prefix is not computed again */
+    this.model.importKVCache(snap);
     return thinkWithMargin(this.model, query, maxChars);
   };
 
-  /* ======================================================================
-     3. THE TIERED ORCHESTRATOR
-     ====================================================================== */
-  /* any library with search(q, k) (LibraryStore) or slideSearch(q, shelves, k) (MultiShelfLibrary) */
   function searchLib(lib, q, k) {
     if (!lib) return [];
     if (typeof lib.search === "function") return lib.search(q, k);
+    if (typeof lib.searchFull === "function") return lib.searchFull(q, k);
     if (typeof lib.slideSearch === "function") return lib.slideSearch(q, null, k);
     return [];
   }
 
+  /* opts: lib, pm, pool, inkling, lockRing, effortModel, marginThreshold, topK,
+           capabilityGraph, traceStore, scoreReference (optional per-call via handle opts) */
   function TieredEvelynOrchestrator(opts) {
-    this.lib = opts.lib;                 /* LibraryStore or MultiShelfLibrary */
-    this.pm = opts.pm;                   /* ProfileManager */
-    this.pool = opts.pool || null;       /* KV21SubagentPool, optional */
-    this.inkling = opts.inkling || null; /* object with chat(messages, effort, cb), optional */
+    this.lib = opts.lib || null;
+    this.pm = opts.pm;
+    this.pool = opts.pool || null;
+    this.inkling = opts.inkling || null;
+    this.lockRing = opts.lockRing || null;       /* optional EvelynLockRing.LockRingPipeline */
+    this.effortModel = opts.effortModel || null; /* optional EvelynEffortModel.EffortModel */
     this.marginThreshold = opts.marginThreshold !== undefined ? opts.marginThreshold : 1.25;
     this.topK = opts.topK || 2;
+    this.omegaAgent = opts.omegaAgent || (opts.omega !== false && Omega && Omega.ActiveCompilerAgent
+      ? new Omega.ActiveCompilerAgent({ actions: ["lens_calib", "levin_ir", "surgical_patch", "epistemic_probe", "escalate_llm"] })
+      : null);
+    this.capabilityGraph = opts.capabilityGraph || (Cap ? new Cap.CapabilityGraph() : null);
+    this.traceStore = opts.traceStore || (Cap ? new Cap.TraceStore() : null);
   }
 
-  TieredEvelynOrchestrator.prototype.handle = function (question, cb) {
-    var q = E.cleanAscii(question).replace(/\n/g, " ").replace(/^\s+|\s+$/g, "");
+  TieredEvelynOrchestrator.prototype._deliver = function (capabilityId, intent, answer, meta, tier) {
+    if (!this.traceStore) return null;
+    var span = this.traceStore.begin({
+      capabilityId: capabilityId,
+      intent: intent,
+      tier: tier,
+      meta: meta || {}
+    });
+    this.traceStore.deliver(span, answer, meta);
+    if (meta && meta.reference !== undefined) {
+      var metric = "exact_or_contains";
+      if (this.capabilityGraph && this.capabilityGraph.get(capabilityId)) {
+        metric = this.capabilityGraph.get(capabilityId).evalMetric || metric;
+      }
+      this.traceStore.score(span, meta.reference, metric);
+    }
+    return span;
+  };
 
-    /* TIER 0: arithmetic, answered by CodeSandbox (a zero divisor and anything unclear is left to the model) */
+  TieredEvelynOrchestrator.prototype.handle = function (question, cb, handleOpts) {
+    var self = this;
+    handleOpts = handleOpts || {};
+    var q = E.cleanAscii(question).replace(/\n/g, " ").replace(/^\s+|\s+$/g, "");
+    var scoreRef = handleOpts.reference;
+
+    /* TIER 0: deterministic arithmetic (0 ms, 0 tokens) */
     var ar = tryArithmetic(q);
     if (ar) {
-      cb(null, { tier: 0, answer: ar.expr + " = " + ar.value, inklingCalled: false, trace: [] });
+      var ans0 = ar.expr + " = " + ar.value;
+      var span0 = this._deliver("arithmetic", q, ans0, { reference: scoreRef }, 0);
+      cb(null, {
+        tier: 0, answer: ans0, inklingCalled: false, trace: [],
+        capabilityId: "arithmetic", spanId: span0 && span0.spanId, score: span0 && span0.score
+      });
       return;
     }
 
-    /* TIER 1: tiny subagents for keywords and effort */
+    /* TIER 1: tiny KV21 subagents for keyword expansion and difficulty routing */
     var searchQuery = q, routeEffort = "low", trace = [], pool = this.pool, thr = this.marginThreshold;
     if (pool && pool.model && pool.model.loaded) {
       if (pool.hasRole("expander")) {
@@ -130,38 +145,97 @@
         var rt = pool.runRole("router", q, 10);
         trace.push("router(margin=" + rt.minMargin.toFixed(2) + "): " + rt.text);
         if (rt.minMargin >= thr && rt.text.indexOf("HIGH") >= 0) routeEffort = "high";
-        else if (rt.minMargin < thr) routeEffort = "medium";   /* an unsure router chooses the middle */
+        else if (rt.minMargin < thr) routeEffort = "medium";
       }
     }
 
-    var hits = searchLib(this.lib, searchQuery, this.topK);
+    function afterHits(err, hits, lockWord, lockRoute) {
+      if (err) { cb(err); return; }
+      if (lockWord) trace.push("lock(" + lockWord.hex + ")");
+      if (lockRoute && lockRoute.effort !== undefined) routeEffort = lockRoute.effort;
 
-    /* no Inkling: answer from the shelf alone */
-    if (!this.inkling) {
-      var localAns = hits.length ? (hits[0].fact + (hits[0].ex ? "\nExample: " + hits[0].ex : "")) : "No local match found.";
-      cb(null, { tier: 1, answer: localAns, trace: trace, hitsUsed: hits.length, inklingCalled: false });
+      /* Optional EffortModel override when fitted */
+      if (self.effortModel && self.effortModel.fitted) {
+        var topSc = hits.length && hits[0].score ? hits[0].score : 0;
+        var secSc = hits.length > 1 && hits[1].score ? hits[1].score : 0;
+        var rec = self.effortModel.choose({
+          hits: hits.length, topScore: topSc, relGap: topSc > 0 ? (topSc - secSc) / topSc : 0,
+          promptChars: q.length, hasCodeWords: /\b(code|function|script|three)\b/i.test(q) ? 1 : 0
+        });
+        if (rec && rec.source === "model") {
+          routeEffort = rec.effort;
+          trace.push("effortModel(effort=" + rec.effort + ",p=" + rec.pPass.toFixed(2) + ")");
+        }
+      }
+
+      if (!self.inkling) {
+        var top = hits.length ? hits[0] : null;
+        var localAns = top ? ((top.fullText || top.fact) + (top.ex ? "\nExample: " + top.ex : "")) : "No local match found.";
+        var capId1 = lockWord ? "lock_ring" : (pool && pool.hasRole("expander") ? "expander" : "router");
+        var span1 = self._deliver(capId1, q, localAns, { reference: scoreRef, hitsUsed: hits.length }, 1);
+        cb(null, {
+          tier: 1, answer: localAns, trace: trace, hitsUsed: hits.length, lockWord: lockWord || null, inklingCalled: false,
+          capabilityId: capId1, spanId: span1 && span1.spanId, score: span1 && span1.score
+        });
+        return;
+      }
+
+      if (hits.length === 0 && routeEffort === "low") routeEffort = "medium";
+      if (self.omegaAgent) {
+        var efe = self.omegaAgent.choose({
+          structuralErrors: hits.length ? 0 : 2,
+          visualErrors: 0,
+          hasPriorCode: false,
+          wantIR: /\b(scene|html|web|three)\b/i.test(q),
+          epistemic: hits.length < 2 ? 1 : 0,
+          pragmatic: hits.length ? 1 : 0,
+          cost: routeEffort === "high" ? 3 : 1
+        });
+        /* Record EFE choice on the result object only — do not inflate trace
+           (Gate1 inkling tests assert expander traces stay length 1). */
+        self._lastEfe = efe;
+        /* Never override an explicit router "low". */
+        if (routeEffort !== "low") {
+          if (efe.action === "escalate_llm") routeEffort = "medium";
+          if (efe.action === "epistemic_probe" && routeEffort !== "high") routeEffort = "medium";
+        }
+      }
+
+      var ctx = [], i, h;
+      for (i = 0; i < hits.length; i++) {
+        h = hits[i];
+        var body = h.fullText || (h.fact + (h.ex ? " Ex: " + h.ex : ""));
+        ctx.push("[" + (h.shelf || h.topic) + "#" + h.id + "] " + body);
+      }
+      var messages = [
+        { role: "system", content: "You are Inkling inside Evelyn. Ground all facts and numbers in the provided excerpts when present. Be concise." },
+        { role: "user", content: "Mode: " + self.pm.profile.mode + "\nExcerpts:\n" + (ctx.length ? ctx.join("\n") : "(none)") + "\n\nQuestion: " + q }
+      ];
+      self.inkling.chat(messages, routeEffort, function (err2, reply) {
+        if (err2) { cb(err2); return; }
+        var isHigh = routeEffort === "high" || (typeof routeEffort === "number" && routeEffort >= 0.65);
+        var tierN = isHigh ? 3 : 2;
+        var spanLlm = self._deliver("llm", q, reply, {
+          reference: scoreRef, hitsUsed: hits.length, effort: routeEffort, escalated: true
+        }, tierN);
+        cb(null, {
+          tier: tierN, effort: routeEffort, answer: reply,
+          trace: trace, hitsUsed: hits.length, lockWord: lockWord || null, inklingCalled: true,
+          capabilityId: "llm", spanId: spanLlm && spanLlm.spanId, score: spanLlm && spanLlm.score
+        });
+      });
+    }
+
+    /* TIER 0.5: If LockRingPipeline is wired, rotate tumblers + parallel Core-1 CRC32 prefetch */
+    if (this.lockRing) {
+      this.lockRing.tick(searchQuery, { topK: this.topK, contextText: this.pm.profile.mode }, function (err, res) {
+        if (err) { afterHits(err); return; }
+        afterHits(null, res.hits, res.lockWord, res.route);
+      });
       return;
     }
 
-    if (hits.length === 0 && routeEffort === "low") routeEffort = "medium";
-
-    /* TIER 2 and 3: Inkling over a short grounded brief */
-    var ctx = [], i, h;
-    for (i = 0; i < hits.length; i++) {
-      h = hits[i];
-      ctx.push("[" + h.topic + "#" + h.id + "] " + h.fact + (h.ex ? " Ex: " + h.ex : ""));
-    }
-    var messages = [
-      { role: "system", content: "You are Inkling inside Evelyn. Ground all facts and numbers in the provided excerpts when present. Be concise." },
-      { role: "user", content: "Mode: " + this.pm.profile.mode + "\nExcerpts:\n" + (ctx.length ? ctx.join("\n") : "(none)") + "\n\nQuestion: " + q }
-    ];
-    this.inkling.chat(messages, routeEffort, function (err, reply) {
-      if (err) { cb(err); return; }
-      cb(null, {
-        tier: routeEffort === "high" ? 3 : 2, effort: routeEffort, answer: reply,
-        trace: trace, hitsUsed: hits.length, inklingCalled: true
-      });
-    });
+    afterHits(null, searchLib(this.lib, searchQuery, this.topK), null, null);
   };
 
   var API = {

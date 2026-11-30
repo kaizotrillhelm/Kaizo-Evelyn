@@ -31,14 +31,16 @@ srv.stdout.once("data", function (d) {
   check("results.json is written and parses", !!data);
   if (!data) { finish(); return; }
   var R = data.results;
-  check("schema 2 at the top and a meta block", data.schema === 2 && data.meta && data.meta.nodeVersion === process.version, JSON.stringify(data.meta).slice(0, 200));
+  check("schema 4 at the top and a meta block", data.schema === 4 && data.meta && data.meta.nodeVersion === process.version, JSON.stringify(data.meta).slice(0, 200));
   check("meta has the settings, the start line of the server and the effort probe is there", data.meta.settings.only.length === 2 && data.meta.serverStart && data.meta.serverStart.kv_type === "q8_0" && data.probe && data.probe.runs.length === 2, JSON.stringify(data.meta.serverStart));
   check("meta has the repository commit, the three.js version, a start time", typeof data.meta.startedAt === "string" && (data.meta.repoCommit === null || /^[0-9a-f]{40}$/.test(data.meta.repoCommit)) && /^\d+\.\d+/.test(data.meta.threeVersion || "0.0"), JSON.stringify([data.meta.repoCommit, data.meta.threeVersion]));
   check("runs: sumEven in 4 setups and bells in 3 (no loop for a question)", R.length === 7, R.length);
   var one = R.filter(function (x) { return x.task === "sumEven" && x.cond === "alone"; })[0];
-  check("a run has start and end times, token counts, speed and the call detail", one && one.schema === 2 && one.startedAt && one.finishedAt && one.promptTokens > 0 && one.completionTokens >= 0 && one.calls_detail.length === 1 && one.calls_detail[0].finishReason === "stop" && one.calls_detail[0].thinkingChars === 27, JSON.stringify(one).slice(0, 300));
+  check("a run has start and end times, token counts, speed and the call detail", one && one.schema === 4 && one.startedAt && one.finishedAt && one.promptTokens > 0 && one.completionTokens >= 0 && one.calls_detail.length === 1 && one.calls_detail[0].finishReason === "stop" && one.calls_detail[0].thinkingChars === 27, JSON.stringify(one).slice(0, 300));
+  check("schema 4 records prequentialFaults and programBytes", one && typeof one.prequentialFaults === "number" && typeof one.programBytes === "number" && one.programBytes === 0, JSON.stringify({ f: one && one.prequentialFaults, b: one && one.programBytes }));
   var loop = R.filter(function (x) { return x.task === "sumEven" && x.cond === "notes"; })[0];
   check("a notes run records what the search found (topics and scores)", loop.retrieval && loop.retrieval.hits.length > 0 && typeof loop.retrieval.hits[0].topic === "string" && typeof loop.retrieval.hits[0].score === "number" && typeof loop.retrieval.topScore === "number", JSON.stringify(loop.retrieval).slice(0, 200));
+  check("a notes run has programBytes from pasted notes", loop && loop.programBytes > 0, String(loop && loop.programBytes));
   var skill = R.filter(function (x) { return x.task === "sumEven" && x.cond === "skill"; })[0];
   check("a skill run names the active skill and has a history", skill.activeSkills.indexOf("js-functions") >= 0 && skill.history.length === skill.calls, JSON.stringify(skill.activeSkills));
   var code = path.join(out, "code", "basic", "sumEven", "notes_run1.js");

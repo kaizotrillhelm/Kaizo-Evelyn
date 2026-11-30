@@ -29,6 +29,7 @@
   var Skills = require("../evelyn_skills.js");
   var Caldera = require("../skill_caldera_graphics.js");
   var VC = require("../evelyn_visual_craft.js");
+  var MDL = require("../evelyn_mdl.js");
   var TT = require("./threejs_tasks.js");
   var BT = require("./basic_tasks.js");
 
@@ -41,7 +42,12 @@
   var WAIT_IDLE = arg("wait-idle", "0") === "1";
   var ONLY = arg("only", null) ? String(arg("only", "")).split(",") : null;   /* task ids, for a short run */
   var SERVER_INFO = arg("server-info", null);   /* a file whose last JSON line is the server start line (card, cache type, context) */
+  var AB_REVERSE = arg("ab-reverse", "0") === "1";   /* run [A,B] then [B,A] per budget/config to cancel OS file-cache warmth bias */
+  var USE_DRIVER = arg("stream-driver", "0") === "1"; /* SSE driver: captures ttftMs, promptTps, decodeTps, timings */
+  var CAPTURE_METRICS = arg("metrics", "0") === "1";  /* before/after GET /metrics deltas */
   var META = null;
+  var Drv = null;
+  try { Drv = require("../evelyn_gguf_driver.js"); } catch (eD) { Drv = null; }
   fs.mkdirSync(path.join(OUT, "code"), { recursive: true });
 
   var VISUAL_WORKER = path.join(__dirname, "three_verify_worker.js");
@@ -64,7 +70,7 @@
           "Obey every object count, geometry type and API name of the task exactly; add visual quality without adding meshes (Points, Sprite, fog).",
           "Use a strong key light with a weak ambient light, MeshStandardMaterial on lit objects, and frame the subject to fill about 60 percent of the view."
         ],
-        records: TT.NOTES.concat(suite === "photo" ? TT.NOTES_PHOTO : [], VC.THREE_VISUAL_CRAFT_NOTES)
+        records: TT.NOTES.concat(suite === "photo" ? TT.NOTES_PHOTO : [], VC.allCraftNotes ? VC.allCraftNotes() : VC.THREE_VISUAL_CRAFT_NOTES)
       });
     } else if (suite === "basic") {
       reg.register({
@@ -98,11 +104,22 @@
       for (var tr = 0; tr < TRIALS; tr++) CONDS.forEach(function (cond) {
         if (it.kind === "qa" && (cond === "loop" || cond === "skillcal")) return;
         if (cond === "skillcal" && !isThree(suite)) return;
-        jobs.push({ suite: it.suite, kind: it.kind, task: it.task, text: it.text, trial: tr, cond: cond, seed: 2000 + ti * 100 + tr });
+        jobs.push({ suite: it.suite, kind: it.kind, task: it.task, text: it.text, trial: tr, cond: cond, seed: 2000 + ti * 100 + tr, abPass: 0 });
       });
     });
   });
-  var key = function (j) { return [j.suite, j.task, j.trial, j.cond].join("/"); };
+  /* Reversed-order A/B: append a second pass with conditions reversed so OS file-cache warmth cannot bias one setup. */
+  if (AB_REVERSE) {
+    var rev = [];
+    for (var ji = jobs.length - 1; ji >= 0; ji--) {
+      var j2 = {};
+      for (var jk in jobs[ji]) j2[jk] = jobs[ji][jk];
+      j2.abPass = 1;
+      rev.push(j2);
+    }
+    jobs = jobs.concat(rev);
+  }
+  var key = function (j) { return [j.suite, j.task, j.trial, j.cond, "ab" + (j.abPass || 0)].join("/"); };
 
   var resultsPath = path.join(OUT, "results.json"), results = [], probe = null, serverCtx = null;
   if (fs.existsSync(resultsPath)) { try { var prev = JSON.parse(fs.readFileSync(resultsPath, "utf8")); results = prev.results || []; probe = prev.probe || null; META = prev.meta || null; } catch (e) { results = []; } }
@@ -182,7 +199,11 @@
         var code = CL.extractCode(text, marker);
         if (!code) return cb({ ok: false, firstDraftOk: false, calls: 1, rounds: 0, tokens: tk, ms: Date.now() - t0, errors: ["the reply has no closed fenced code block"] });
         var v = verifier(job, false)(code);
-        finishCode(job, code, { ok: v.ok, firstDraftOk: v.ok, calls: 1, rounds: 0, tokens: tk, ms: Date.now() - t0, errors: v.errors }, cb);
+        finishCode(job, code, {
+          ok: v.ok, firstDraftOk: v.ok, calls: 1, rounds: 0, tokens: tk, ms: Date.now() - t0, errors: v.errors,
+          prequentialFaults: v.ok ? 0 : Math.min(8, (v.errors || []).length),
+          programBytes: 0
+        }, cb);
       });
       return;
     }
@@ -197,6 +218,8 @@
         if (isThree(job.suite)) loopOpts.verify = verifier(job, true);
       }
     }
+    /* three.js loop/notes/skill: many moderate repair passes (stall if the same errors repeat). */
+    if (isThree(job.suite) && CL.graphicsLoopOpts) loopOpts = CL.graphicsLoopOpts(loopOpts);
     var retr = retrievalOf(loopOpts.store, job.text);
     new CL.EvelynCodeLoop(loopOpts).run(job.text, function (err, r) {
       if (err) return cb({ ok: false, firstDraftOk: false, calls: 0, rounds: 0, tokens: tokens, ms: Date.now() - t0, errors: [String(err.message || err)], activeSkills: tools.activeSkills });
@@ -204,8 +227,13 @@
       /* the pass is always the structural checker; a skill run that passed its own (structural + visual) checker also passes this one */
       var ok = r.ok;
       if (ok && job.cond.indexOf("skill") === 0 && isThree(job.suite)) ok = verifyThree(job.task, r.code, false).ok;
-      finishCode(job, r.code, { ok: ok, firstDraftOk: r.firstDraftOk, calls: r.calls, rounds: r.rounds, tokens: tokens, ms: Date.now() - t0,
-        errors: ok ? [] : last.errors, retrieval: retr, history: r.history, hits: r.hits, efforts: r.efforts, exhausted: r.exhausted, activeSkills: tools.activeSkills }, cb);
+      finishCode(job, r.code, {
+        ok: ok, firstDraftOk: r.firstDraftOk, calls: r.calls, rounds: r.rounds, tokens: tokens, ms: Date.now() - t0,
+        errors: ok ? [] : last.errors, retrieval: retr, history: r.history, hits: r.hits, efforts: r.efforts, exhausted: r.exhausted,
+        activeSkills: tools.activeSkills,
+        prequentialFaults: r.prequentialFaults !== undefined ? r.prequentialFaults : (MDL.prequentialFaults ? MDL.prequentialFaults(r.history) : 0),
+        programBytes: r.programBytes !== undefined ? r.programBytes : 0
+      }, cb);
     });
   }
 
@@ -226,9 +254,14 @@
     }
     c.chat(messages, effort, function (err, text) {
       var tk = c.lastUsage ? c.lastUsage.completion_tokens : 0;
-      if (err) return cb({ ok: false, firstDraftOk: false, calls: 1, rounds: 0, tokens: tk, ms: Date.now() - t0, errors: ["no reply: " + err.message], activeSkills: active });
+      if (err) return cb({ ok: false, firstDraftOk: false, calls: 1, rounds: 0, tokens: tk, ms: Date.now() - t0, errors: ["no reply: " + err.message], activeSkills: active, prequentialFaults: 1, programBytes: 0 });
       var v = BT.checkAnswer(job.task, text);
-      cb({ ok: v.ok, firstDraftOk: v.ok, calls: 1, rounds: 0, tokens: tk, ms: Date.now() - t0, errors: v.errors, answer: String(text).slice(0, 300), activeSkills: active, retrieval: qaHits });
+      cb({
+        ok: v.ok, firstDraftOk: v.ok, calls: 1, rounds: 0, tokens: tk, ms: Date.now() - t0, errors: v.errors,
+        answer: String(text).slice(0, 300), activeSkills: active, retrieval: qaHits,
+        prequentialFaults: v.ok ? 0 : Math.min(8, (v.errors || []).length),
+        programBytes: 0
+      });
     });
   }
 
@@ -266,7 +299,40 @@
     })();
   }
 
-  function save() { fs.writeFileSync(resultsPath, JSON.stringify({ schema: 2, backend: BACKEND, model: MODEL, port: PORT, serverCtx: serverCtx, trials: TRIALS, meta: META, probe: probe, results: results.map(function (r) { var c = {}, k; for (k in r) if (k !== "code") c[k] = r[k]; return c; }) }, null, 1)); }
+  function readMetrics(cb) {
+    if (!CAPTURE_METRICS || !Drv) { cb(null, null); return; }
+    var d = new Drv.EvelynInklingDriver({ host: HOST, port: PORT });
+    d.readEngineMetrics(function (err, m) { cb(err ? null : m, err); });
+  }
+
+  /* Schema 2 = base log. Schema 3 adds TTFT/metrics/A-B when those flags are on.
+     Schema 4 always: prequentialFaults + programBytes (MDL accounting from Greene 2026). */
+  var RESULT_SCHEMA = 4;
+
+  /* Held-out seal: cube/solar/island code must not appear verbatim as a skill note. */
+  function heldOutSealOk(taskId, codeSha) {
+    if (!MDL.isHeldOutTaskId(taskId) || !codeSha) return { ok: true };
+    var noteLists = [TT.NOTES, TT.NOTES_PHOTO || [], BT.NOTES, VC.allCraftNotes ? VC.allCraftNotes() : (VC.THREE_VISUAL_CRAFT_NOTES || [])];
+    var i, j, text, h;
+    for (i = 0; i < noteLists.length; i++) {
+      for (j = 0; j < noteLists[i].length; j++) {
+        text = noteLists[i][j].fullText || "";
+        h = crypto.createHash("sha256").update(String(text).replace(/\s+$/, "") + "\n").digest("hex");
+        if (h === codeSha) return { ok: false, reason: "skill note matches held-out task " + taskId };
+      }
+    }
+    return { ok: true };
+  }
+
+  function save() {
+    var top = {
+      schema: RESULT_SCHEMA, backend: BACKEND, model: MODEL, port: PORT, serverCtx: serverCtx, trials: TRIALS,
+      abReverse: AB_REVERSE, streamDriver: USE_DRIVER, captureMetrics: CAPTURE_METRICS,
+      meta: META, probe: probe,
+      results: results.map(function (r) { var c = {}, k; for (k in r) if (k !== "code") c[k] = r[k]; return c; })
+    };
+    fs.writeFileSync(resultsPath, JSON.stringify(top, null, 1));
+  }
 
   function summary() {
     var lines = [];
@@ -297,32 +363,68 @@
     waitIdle(function () {
       job.log = [];
       var startMs = Date.now();
-      (job.kind === "qa" ? runQa : runCode)(job, function (r) {
-        r.schema = 2;
-        r.startedAt = new Date(startMs).toISOString();
-        r.finishedAt = new Date().toISOString();
-        var pt = 0, ct = 0;
-        job.log.forEach(function (e) { pt += e.meta.promptTokens || 0; ct += e.meta.completionTokens || 0; });
-        r.promptTokens = pt; r.completionTokens = ct;
-        r.tokensPerSecond = r.ms > 0 && ct ? Math.round(ct / (r.ms / 1000) * 10) / 10 : null;
-        r.calls_detail = job.log.map(function (e) { return e.meta; });
-        if (r.code) {
-          var norm = r.code.replace(/\s+$/, "") + String.fromCharCode(10);   /* the text of the saved code file */
-          r.codeSha256 = crypto.createHash("sha256").update(norm).digest("hex");
-          r.codeChars = norm.length;
-        }
-        var tdir = path.join(OUT, "transcripts", job.suite, job.task);
-        fs.mkdirSync(tdir, { recursive: true });
-        r.transcript = ["transcripts", job.suite, job.task, job.cond + "_run" + (job.trial + 1) + ".json"].join("/");
-        fs.writeFileSync(path.join(OUT, r.transcript), JSON.stringify({ suite: job.suite, task: job.task, cond: job.cond, trial: job.trial, seed: job.seed, ok: r.ok, calls: job.log }, null, 1));
-        r.suite = job.suite; r.kind = job.kind; r.task = job.task; r.trial = job.trial; r.cond = job.cond; r.seed = job.seed;
-        var keep = {}, k; for (k in r) if (k !== "code") keep[k] = r[k];
-        results.push(keep); save();
-        console.log("[" + idx + "/" + jobs.length + "] " + job.suite + "/" + job.task + " " + job.cond + " t" + job.trial + ": " + (r.ok ? "PASS" : "FAIL") +
-          (r.firstDraftOk ? " (first)" : (r.ok ? " (repaired)" : "")) + "  " + r.calls + " call(s), " + r.tokens + " tok, " + Math.round(r.ms / 1000) + " s" +
-          (r.activeSkills && r.activeSkills.length ? "  skills=" + r.activeSkills.join("+") : "") +
-          (r.visualErrors && r.visualErrors.length ? "  visual:" + r.visualErrors.length : "") + (r.ok ? "" : "  | " + String((r.errors || ["?"])[0]).slice(0, 110)));
-        next();
+      readMetrics(function (metricsBefore) {
+        (job.kind === "qa" ? runQa : runCode)(job, function (r) {
+          readMetrics(function (metricsAfter) {
+            r.schema = RESULT_SCHEMA;
+            r.startedAt = new Date(startMs).toISOString();
+            r.finishedAt = new Date().toISOString();
+            var pt = 0, ct = 0;
+            job.log.forEach(function (e) { pt += e.meta.promptTokens || 0; ct += e.meta.completionTokens || 0; });
+            r.promptTokens = pt; r.completionTokens = ct;
+            r.tokensPerSecond = r.ms > 0 && ct ? Math.round(ct / (r.ms / 1000) * 10) / 10 : null;
+            r.calls_detail = job.log.map(function (e) { return e.meta; });
+            /* Schema 3+: TTFT / prompt+decode tok/s and /metrics deltas when captured. */
+            r.ttftMs = r.ttftMs || null;
+            r.promptTps = r.promptTps || null;
+            r.decodeTps = r.decodeTps || null;
+            r.cachedTokens = r.cacheN || r.cachedTokens || null;
+            if (Drv && metricsBefore && metricsAfter) {
+              var diff = Drv.diffEngineMetrics(metricsBefore, metricsAfter);
+              r.metrics = {
+                peakManagedBytes: diff.peakManagedBytes,
+                expertLogicalReadBytes: diff.expertLogicalReadBytes,
+                expertCacheMisses: diff.expertCacheMisses,
+                budgetUsedBytes: diff.budgetUsedBytes,
+                budgetAppliedBytes: diff.budgetAppliedBytes,
+                budget_ok: (diff.peakManagedBytes === null || diff.budgetAppliedBytes === null)
+                  ? null
+                  : (diff.peakManagedBytes <= diff.budgetAppliedBytes)
+              };
+            } else r.metrics = null;
+            /* Schema 4: prequential fault area and pasted-note program bytes. */
+            if (r.prequentialFaults === undefined) {
+              r.prequentialFaults = r.history ? MDL.prequentialFaults(r.history) : (r.ok ? 0 : Math.min(8, (r.errors || []).length));
+            }
+            if (r.programBytes === undefined) r.programBytes = 0;
+            r.heldOut = !!MDL.isHeldOutTaskId(job.task);
+            r.abPass = job.abPass || 0;
+            if (r.code) {
+              var norm = r.code.replace(/\s+$/, "") + String.fromCharCode(10);
+              r.codeSha256 = crypto.createHash("sha256").update(norm).digest("hex");
+              r.codeChars = norm.length;
+              var seal = heldOutSealOk(job.task, r.codeSha256);
+              r.heldOutSealOk = seal.ok;
+              if (!seal.ok) r.heldOutSealReason = seal.reason;
+            } else {
+              r.heldOutSealOk = true;
+            }
+            var tdir = path.join(OUT, "transcripts", job.suite, job.task);
+            fs.mkdirSync(tdir, { recursive: true });
+            r.transcript = ["transcripts", job.suite, job.task, job.cond + "_run" + (job.trial + 1) + (job.abPass ? "_ab1" : "") + ".json"].join("/");
+            fs.writeFileSync(path.join(OUT, r.transcript), JSON.stringify({ suite: job.suite, task: job.task, cond: job.cond, trial: job.trial, seed: job.seed, ok: r.ok, calls: job.log }, null, 1));
+            r.suite = job.suite; r.kind = job.kind; r.task = job.task; r.trial = job.trial; r.cond = job.cond; r.seed = job.seed;
+            var keep = {}, k; for (k in r) if (k !== "code") keep[k] = r[k];
+            results.push(keep); save();
+            console.log("[" + idx + "/" + jobs.length + "] " + job.suite + "/" + job.task + " " + job.cond + " t" + job.trial +
+              (job.abPass ? " ab1" : "") + ": " + (r.ok ? "PASS" : "FAIL") +
+              (r.firstDraftOk ? " (first)" : (r.ok ? " (repaired)" : "")) + "  " + r.calls + " call(s), " + r.tokens + " tok, " + Math.round(r.ms / 1000) + " s" +
+              (r.ttftMs !== null && r.ttftMs !== undefined ? "  ttft=" + r.ttftMs + "ms" : "") +
+              (r.activeSkills && r.activeSkills.length ? "  skills=" + r.activeSkills.join("+") : "") +
+              (r.visualErrors && r.visualErrors.length ? "  visual:" + r.visualErrors.length : "") + (r.ok ? "" : "  | " + String((r.errors || ["?"])[0]).slice(0, 110)));
+            next();
+          });
+        });
       });
     });
   }

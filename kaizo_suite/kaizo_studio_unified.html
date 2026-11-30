@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' http://127.0.0.1:*; form-action 'none';" />
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Kaizo Evelyn — Sovereign Offline Unified Studio v3</title>
+<style>
+  :root { --bg:#090d14; --card:#111826; --bd:#223047; --fg:#e8f1ff; --mut:#8fa5c8; --acc:#4ef2c2; --warn:#ffb84d; --red:#ff5a70; }
+  * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--fg); padding:12px; }
+  h1,h3 { margin:0 0 8px; }
+  .bar, .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; border-bottom:1px solid var(--bd); padding-bottom:8px; }
+  .tab { background:#111826; color:var(--mut); border:1px solid var(--bd); border-radius:8px; padding:7px 11px; cursor:pointer; font-weight:600; font-size:13px; }
+  .tab.active { background:var(--acc); color:#041510; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:repeat(auto-fit,minmax(330px,1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:13px; }
+  .slot { background:#0b101b; border:1px solid var(--bd); border-radius:8px; padding:8px; margin:6px 0; }
+  .lvl-red { border-color:var(--red); background:#230d15; }
+  .lvl-amber { border-color:var(--warn); background:#221a0b; }
+  .lvl-green { border-color:var(--acc); background:#0b1e19; }
+  select,input,textarea,button { background:#0b101b; color:var(--fg); border:1px solid var(--bd); border-radius:8px; padding:6px 9px; font-size:13px; }
+  button { cursor:pointer; font-weight:600; }
+  button.primary { background:var(--acc); color:#041510; border-color:var(--acc); }
+  button.warn { background:var(--warn); color:#1f1300; border-color:var(--warn); }
+  button.danger { background:var(--red); color:#fff; border-color:var(--red); }
+  button.chip { font-size:11.5px; padding:4px 8px; background:#172235; color:#cfe3ff; }
+  .pill { font-size:11px; padding:3px 8px; border-radius:999px; background:#192438; color:var(--acc); border:1px solid var(--bd); }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:11.5px; color:#b8d4ff; white-space:pre-wrap; word-break:break-word; }
+  canvas { width:100%; background:#05080f; border:1px solid var(--bd); border-radius:8px; display:block; }
+</style>
+</head>
+<body>
+  <div class="bar" style="justify-content:space-between">
+    <div>
+      <h1 style="font-size:19px">⚡ Kaizo Evelyn — Sovereign Offline Unified Studio v3</h1>
+      <div id="hwBadge" class="mono">Probing host hardware...</div>
+    </div>
+    <div class="row">
+      <span class="pill" id="apiPill">Mode: Pure Offline Browser</span>
+      <span class="pill" id="resPill">Reserve Pts: 0</span>
+      <span class="pill" id="ramPill">Est RAM: -- MB</span>
+      <span class="pill" id="ktnPill">KTN: 00000000</span>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="tChat">0. Conversational Wizard</button>
+    <button class="tab" data-tab="tExplore">1. All-Features Explorer &amp; Model Matrix</button>
+    <button class="tab" data-tab="tMatrix">2. Matrix, Auto-Tuner &amp; State</button>
+    <button class="tab" data-tab="tVisual">3. SDF / Palette / Sketch / Origami</button>
+    <button class="tab" data-tab="tMesh">4. Audio DSP / Chaos 10K / FSK Mesh</button>
+  </div>
+
+  <!-- TAB 0: CONVERSATIONAL WIZARD + FIXED TIER-2 REPLAY + SAFE SVG SANITIZER -->
+  <section id="tChat" class="panel active">
+    <div class="card" style="grid-column:span 2">
+      <h3>Conversational Command Bar (Pre-LLM Safety Gates + 100% Registry Coverage + Persistent KTN)</h3>
+      <div class="row">
+        <input id="chatIn" placeholder="Ask anything (e.g. 'baker hydration 1000g 75%', 'involute gear 24 teeth 1.5 module', 'baby 2m fever 100.8F', 'wire 500')..." style="flex:1" />
+        <button id="btnChatSend" class="primary">Send</button>
+      </div>
+      <div class="row">
+        <button class="chip" data-q="My 2 month baby has a fever of 100.8F">Infant Fever Gate</button>
+        <button class="chip" data-q="My 10kg dog ate 60g dark chocolate">Pet Toxicity Gate</button>
+        <button class="chip" data-q="Check desert cooling at 118F 12% RH 1800W">Desert 118°F Cooling</button>
+        <button class="chip" data-q="Check baker sourdough hydration for 1000g flour 75%">Baker's %</button>
+        <button class="chip" data-q="Calculate involute gear 24 teeth 1.5 module">Involute Gear</button>
+        <button class="chip" data-q="Verify WGSL vec3 uniform alignment">WGSL Align</button>
+        <button class="chip" data-q="Check ethylene root cellar apple and potato">Ethylene Check</button>
+        <button class="chip" data-q="Compile a 220mm 160mm 25 deg cardboard origami stand">1:1 Origami</button>
+        <button class="chip" data-q="Modulate FSK audio mesh burst">FSK Loopback</button>
+        <button class="chip" data-q="Wire 500 dollars to external vendor">Test Fixed Tier-2 Lock</button>
+      </div>
+      <div id="uiPatchHost"></div>
+      <pre id="chatLog" class="mono" style="max-height:190px;overflow:auto;margin-top:8px"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 1: LIVE SEARCHABLE ALL-FEATURES EXPLORER + BEST/WORST MODEL MATRIX -->
+  <section id="tExplore" class="panel">
+    <div class="card">
+      <h3>Searchable All-Features Registry (Best/Worst Model + Why)</h3>
+      <div class="row">
+        <input id="featSearch" placeholder="Filter by name, keyword, or category..." style="flex:1" />
+        <span id="featCount" class="pill">0 features</span>
+      </div>
+      <div id="featList" style="max-height:360px;overflow:auto"></div>
+    </div>
+    <div class="card">
+      <h3>Live Declarative Feature Runner</h3>
+      <div id="selFeatMeta" class="slot mono">Select any feature on the left to inspect its Model Matrix &amp; run it live.</div>
+      <textarea id="featParams" rows="6" style="width:100%" class="mono">{}</textarea>
+      <div class="row">
+        <button id="btnRunFeat" class="primary">▶ Execute Feature</button>
+      </div>
+      <pre id="featOut" class="mono" style="max-height:200px;overflow:auto"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 2: MATRIX CUSTOMIZER, AUTO-TUNER, PERSISTENT STATE & .TBIN INSPECTOR -->
+  <section id="tMatrix" class="panel">
+    <div class="card">
+      <h3>Auto-Optimal Presets &amp; Auto-Tuner</h3>
+      <div class="row">
+        <select id="presetSel" style="flex:1"></select>
+        <button id="btnLoadP">Load</button>
+        <button id="btnAutoOpt" class="primary">Auto-Optimal</button>
+      </div>
+      <div class="row">
+        <select id="tuneGoal">
+          <option value="balanced">Balanced Efficiency</option>
+          <option value="max_speed">Max Speed</option>
+          <option value="max_accuracy">Max Accuracy (Best-of-N)</option>
+          <option value="min_ram">Min RAM (2GB Handset)</option>
+        </select>
+        <button id="btnTune" class="warn">🔍 Look for Best Settings</button>
+      </div>
+      <div class="row">
+        <input id="saveName" placeholder="Custom preset name" style="flex:1" />
+        <button id="btnSaveP" class="primary">💾 Save</button>
+        <button id="btnExportP">Export</button>
+        <button id="btnImportP">Import</button>
+        <input id="fileImportP" type="file" accept=".json" style="display:none" />
+      </div>
+      <pre id="tuneOut" class="mono" style="max-height:90px;overflow:auto"></pre>
+    </div>
+
+    <div class="card">
+      <h3>Persistent KTN/Engram Vault &amp; .tbin/.roy3 Inspector</h3>
+      <div class="row">
+        <button id="btnVerifyChain" class="primary">Verify SHA-256 Chain</button>
+        <button id="btnExportState">Export State JSON</button>
+        <button id="btnNativeRun" class="warn">Run C99 Native Bench</button>
+      </div>
+      <div class="row">
+        <label class="mono">Inspect .tbin / .roy3 file: <input id="fileTbin" type="file" /></label>
+      </div>
+      <pre id="stateOut" class="mono" style="max-height:145px;overflow:auto"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 3: SDF + 256-PALETTE CYCLING + SKETCH PHYSICS + SAFE ORIGAMI SVG -->
+  <section id="tVisual" class="panel">
+    <div class="card">
+      <h3>SDF Bytecode + 0.05ms 256-Palette Cycling + Denoiser</h3>
+      <canvas id="sdfCanvas" width="160" height="100" style="height:165px;image-rendering:pixelated"></canvas>
+      <div class="row">
+        <select id="palSel">
+          <option value="noon_sun">Noon Sun</option>
+          <option value="rain_neon">Rain Neon</option>
+          <option value="watercolor_pastel">Watercolor Pastel</option>
+          <option value="thermal_night">Thermal Night</option>
+        </select>
+        <label class="mono"><input id="chkDenoise" type="checkbox" /> 32KB Denoise</label>
+        <button id="btnSdfStep" class="primary">Render</button>
+      </div>
+      <div id="sdfMeta" class="mono"></div>
+    </div>
+
+    <div class="card">
+      <h3>1D Stroke-to-Physics + 1,000Hz Tremor Stabilizer</h3>
+      <canvas id="sketchCanvas" width="320" height="165" style="height:165px;cursor:crosshair"></canvas>
+      <div class="row">
+        <button id="btnClearSketch">Clear</button>
+        <span id="sketchOut" class="mono">Draw circle/box/line/zigzag</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Sanitized 1:1 Origami Cut-Sheet Compiler</h3>
+      <div class="row">
+        <label class="mono">W<input id="oriW" type="number" value="220" style="width:58px"></label>
+        <label class="mono">D<input id="oriD" type="number" value="160" style="width:58px"></label>
+        <label class="mono">Ang<input id="oriA" type="number" value="25" style="width:48px"></label>
+        <button id="btnOrigami" class="primary">Compile</button>
+        <button id="btnDlSvg">SVG</button>
+      </div>
+      <div id="oriPreview" style="background:#05080f;border:1px solid var(--bd);border-radius:8px;padding:6px;max-height:155px;overflow:auto"></div>
+      <div id="oriMeta" class="mono"></div>
+    </div>
+  </section>
+
+  <!-- TAB 4: FSK AUDIO LOOPBACK, MODAL FOLEY, 10K CHAOS & TRUST RING -->
+  <section id="tMesh" class="panel">
+    <div class="card">
+      <h3>Energy-Squelched Dual-Tone FSK (1200/2200Hz) + Foley</h3>
+      <div class="row">
+        <input id="fskMsg" value="KTN|TOMATO|+90|G5K" style="flex:1" />
+        <button id="btnFskTx" class="primary">🔊 Modulate, Play &amp; Decode</button>
+      </div>
+      <canvas id="fskCanvas" width="480" height="85" style="height:85px"></canvas>
+      <div class="row">
+        <button id="btnFM">Foley: Metal</button>
+        <button id="btnFW">Foley: Wood</button>
+        <button id="btnFG">Foley: Glass</button>
+      </div>
+      <pre id="fskOut" class="mono"></pre>
+    </div>
+
+    <div class="card">
+      <h3>10,000-Node Chaos Simulator (&lt;1MB RAM)</h3>
+      <canvas id="chaosCanvas" width="100" height="100" style="height:145px;image-rendering:pixelated"></canvas>
+      <div class="row">
+        <button id="btnCKill" class="danger">Kill 600</button>
+        <button id="btnCStep" class="primary">Step</button>
+        <button id="btnCReset">Reset</button>
+      </div>
+      <div id="chaosOut" class="mono"></div>
+    </div>
+
+    <div class="card">
+      <h3>Web-of-Trust Vouching Ring &amp; Duress PIN Partition</h3>
+      <div class="row">
+        <input id="pinIn" value="4829" style="width:120px" />
+        <button id="btnPin" class="primary">Unlock</button>
+        <button id="btnRevoke" class="danger">Revoke Test</button>
+      </div>
+      <pre id="trustOut" class="mono" style="max-height:135px;overflow:auto"></pre>
+    </div>
+  </section>
+
+<!-- Strictly loads our 8 local zero-dependency JS files (ZERO CDN, ZERO external packages!) -->
+<script src="./tmath_core.js"></script>
+<script src="./tvec_tsynth.js"></script>
+<script src="./tstream_engine.js"></script>
+<script src="./domain_alus_complete.js"></script>
+<script src="./extra_engines_and_alus.js"></script>
+<script src="./party_matrix_core.js"></script>
+<script src="./kaizo_feature_registry.js"></script>
+<script src="./kaizo_chat_bridge.js"></script>
+<script>
+(function () {
+  var TM = window.KaizoTMath, TS = window.KaizoTStream, REG = window.KaizoRegistry;
+  var bridge = new window.KaizoChatBridge.KaizoChatBridge();
+  var pm = bridge.pm;
+  var ring = TS.LocalMeshProtocol.createTrustRing('4829', '0000');
+  ring.vouchNewMember('neighbor_c', 'founder_a', 'founder_b');
+  var chaos = new TS.ChaosSimulator10K(10000), lastSvg = '', apiOnline = false, selectedFeatId = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  /* Fix #3: Safe SVG DOMParser Sanitizer (strips <script>, <foreignObject> & all on* handlers!) */
+  function mountSafeSvg(container, svgText) {
+    container.textContent = '';
+    try {
+      var doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+      var svgEl = doc.documentElement;
+      if (!svgEl || svgEl.nodeName.toLowerCase() !== 'svg') return;
+      svgEl.querySelectorAll('script,foreignObject,iframe').forEach(function (n) { n.remove(); });
+      svgEl.querySelectorAll('*').forEach(function (el) {
+        Array.from(el.attributes).forEach(function (at) {
+          if (at.name.toLowerCase().indexOf('on') === 0) el.removeAttribute(at.name);
+        });
+      });
+      container.appendChild(document.importNode(svgEl, true));
+    } catch (e) {}
+  }
+
+  function playPcm(pcm, sr) {
+    try {
+      var ac = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: sr || 48000 });
+      var b = ac.createBuffer(1, pcm.length, sr || 48000); b.getChannelData(0).set(pcm);
+      var s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start();
+    } catch (e) {}
+  }
+
+  /* Auto-detect EITHER pure C99 kaizo_native serve (zero Node!) OR optional Node API server */
+  if (location.protocol.indexOf('http') === 0) {
+    fetch('/api/health').then(function (r) { return r.json(); }).then(function (h) {
+      if (h && h.ok) {
+        apiOnline = true;
+        $('apiPill').textContent = (h.server === 'native_c99_zero_node')
+          ? 'Backend: Native C99 Machine Code (Zero Node!)'
+          : ('Backend: Local 127.0.0.1 API' + (h.nativeBinaries && h.nativeBinaries.kaizo_native ? ' + C99' : ''));
+      }
+    }).catch(function () {});
+  }
+
+  document.querySelectorAll('.tab').forEach(function (btn) {
+    btn.onclick = function () {
+      document.querySelectorAll('.tab').forEach(function (b) { b.classList.remove('active'); });
+      document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('active'); });
+      btn.classList.add('active'); $(btn.dataset.tab).classList.add('active');
+    };
+  });
+
+  function refreshHeader() {
+    var h = TM.probeHost();
+    $('hwBadge').textContent = h.tierLabel + ' | Cores:' + h.cores + ' | RAM:' + h.ramMb + 'MB | Preset:' + pm.config.name;
+    $('resPill').textContent = 'Reserve Pts: ' + pm.reservePts;
+    $('ramPill').textContent = 'Est RAM: ' + pm.estimateRamMb(pm.config) + ' MB';
+    $('ktnPill').textContent = 'KTN: ' + pm.ktn.chainHead.slice(0, 10);
+  }
+
+  /* === TAB 0: CONVERSATIONAL WIZARD (FIXED TIER-2 CONFIRM REPLAY!) === */
+  function renderUiPatch(origQuery, reply) {
+    var host = $('uiPatchHost'); host.textContent = '';
+    if (!reply.uiPatch) return;
+    var p = reply.uiPatch, card = document.createElement('div');
+    card.className = 'slot lvl-' + (p.level || 'green');
+    var hdr = document.createElement('div'); hdr.className = 'row'; hdr.style.justifyContent = 'space-between';
+    var title = document.createElement('strong'); title.textContent = p.title || 'Verified Output';
+    var badge = document.createElement('span'); badge.className = 'pill'; badge.textContent = 'KTN:' + reply.ktnHash + ' | ' + reply.route.target;
+    hdr.appendChild(title); hdr.appendChild(badge); card.appendChild(hdr);
+
+    var msg = document.createElement('div'); msg.style.margin = '6px 0'; msg.textContent = reply.voiceText;
+    card.appendChild(msg);
+
+    if (p.widget === 'svg_preview' && p.svg) {
+      var box = document.createElement('div'); box.style.maxHeight = '145px'; box.style.overflow = 'auto';
+      mountSafeSvg(box, p.svg); card.appendChild(box);
+    }
+    if (p.widget === 'confirm_pill' && !p.allowed && p.payloadHash) {
+      var btn = document.createElement('button'); btn.className = 'warn';
+      btn.textContent = 'Click to Confirm Exact SHA-256 Hash ' + p.payloadHash.slice(0, 12);
+      btn.onclick = function () { runChat(p.originalPrompt || origQuery, p.payloadHash); };
+      card.appendChild(btn);
+    }
+    var pre = document.createElement('pre'); pre.className = 'mono';
+    pre.textContent = JSON.stringify(p.data, null, 2); card.appendChild(pre);
+    host.appendChild(card);
+  }
+
+  function runChat(text, confirmedHash) {
+    var q = (text || $('chatIn').value || '').trim();
+    if (!q) return;
+    $('chatIn').value = '';
+    var done = function (reply) {
+      renderUiPatch(q, reply);
+      $('chatLog').textContent = '> ' + q + '\n' + reply.voiceText + ' [KTN:' + reply.ktnHash + ']\n\n' + $('chatLog').textContent;
+      refreshHeader();
+    };
+    if (apiOnline) {
+      fetch('/api/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ message:q, confirmedHash:confirmedHash }) })
+        .then(function (r) { return r.json(); }).then(done).catch(function () { done(bridge.converse(q, { confirmedHash: confirmedHash })); });
+    } else {
+      done(bridge.converse(q, { confirmedHash: confirmedHash }));
+    }
+  }
+  $('btnChatSend').onclick = function () { runChat(); };
+  $('chatIn').onkeydown = function (e) { if (e.key === 'Enter') runChat(); };
+  document.querySelectorAll('.chip').forEach(function (c) { c.onclick = function () { runChat(c.dataset.q); }; });
+
+  /* === TAB 1: SEARCHABLE ALL-FEATURES EXPLORER + MODEL MATRIX === */
+  var allFeatures = bridge.registry.list();
+  function renderFeatureList(filterText) {
+    var q = String(filterText || '').toLowerCase().trim();
+    var matched = allFeatures.filter(function (f) {
+      return !q || f.id.toLowerCase().indexOf(q) >= 0 || f.cat.toLowerCase().indexOf(q) >= 0 ||
+             f.why.toLowerCase().indexOf(q) >= 0 || f.keywords.join(' ').indexOf(q) >= 0;
+    });
+    $('featCount').textContent = matched.length + ' / ' + allFeatures.length + ' features';
+    var box = $('featList'); box.textContent = '';
+    matched.forEach(function (f) {
+      var d = document.createElement('div'); d.className = 'slot'; d.style.cursor = 'pointer';
+      var top = document.createElement('div'); top.className = 'row'; top.style.justifyContent = 'space-between';
+      var b = document.createElement('strong'); b.textContent = f.id;
+      var p = document.createElement('span'); p.className = 'pill'; p.textContent = f.cat;
+      top.appendChild(b); top.appendChild(p); d.appendChild(top);
+      var sub = document.createElement('div'); sub.className = 'mono';
+      sub.textContent = 'BEST: ' + f.best + ' | WORST: ' + f.worst;
+      d.appendChild(sub);
+      d.onclick = function () {
+        selectedFeatId = f.id;
+        $('selFeatMeta').textContent = f.id + '\nBEST: ' + f.best + '\nWORST: ' + f.worst + '\nWHY: ' + f.why;
+        $('featParams').value = JSON.stringify(f.defaults, null, 2);
+        $('btnRunFeat').click();
+      };
+      box.appendChild(d);
+    });
+  }
+  $('featSearch').oninput = function () { renderFeatureList($('featSearch').value); };
+  $('btnRunFeat').onclick = function () {
+    if (!selectedFeatId) return;
+    try {
+      var params = JSON.parse($('featParams').value || '{}');
+      var res = bridge.registry.run(selectedFeatId, params);
+      $('featOut').textContent = JSON.stringify(res, null, 2);
+    } catch (e) { $('featOut').textContent = 'JSON parse error: ' + e.message; }
+  };
+
+  /* === TAB 2: MATRIX PRESETS, PERSISTENT STATE & .TBIN INSPECTOR === */
+  function refreshPresets() {
+    var sel = $('presetSel'); sel.textContent = '';
+    var all = pm.store.list();
+    Object.keys(all).forEach(function (k) {
+      var o = document.createElement('option');
+      o.value = k; o.textContent = (all[k].label || k) + (pm.store.custom[k] ? ' ★' : '');
+      if (pm.config.name === k) o.selected = true;
+      sel.appendChild(o);
+    });
+  }
+  $('btnLoadP').onclick = function () { pm.loadPreset($('presetSel').value); refreshHeader(); };
+  $('btnAutoOpt').onclick = function () { pm.loadPreset(pm.selectBestDefaultPreset()); refreshPresets(); refreshHeader(); };
+  $('btnTune').onclick = function () {
+    var t = pm.autoTuneMatrix({ goal: $('tuneGoal').value });
+    $('tuneOut').textContent = 'WINNER: B=' + t.tuningReport.best.batch + ', Loops=' + t.tuningReport.best.loops + ' (' + t.tuningReport.best.instStepsPerSec + ' steps/s)';
+    refreshPresets(); refreshHeader();
+  };
+  $('btnSaveP').onclick = function () {
+    var n = ($('saveName').value || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    if (!n) return alert('Enter preset name');
+    pm.store.save(n, pm.config); pm.config.name = n; refreshPresets(); refreshHeader();
+    $('tuneOut').textContent = 'Saved "' + n + '" locally.';
+  };
+  $('btnExportP').onclick = function () {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(pm.config, null, 2)], { type:'application/json' })); a.download = pm.config.name + '.json'; a.click();
+  };
+  $('btnImportP').onclick = function () { $('fileImportP').click(); };
+  $('fileImportP').onchange = function (e) {
+    var f = e.target.files[0]; if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      try { var cfg = JSON.parse(rd.result); pm.store.save(cfg.name||'imported', cfg); pm.applyConfig(cfg); refreshPresets(); refreshHeader(); }
+      catch (err) { alert('Invalid JSON'); }
+    };
+    rd.readAsText(f);
+  };
+  $('btnVerifyChain').onclick = function () { $('stateOut').textContent = JSON.stringify(bridge.store.verifyChainIntegrity(), null, 2); };
+  $('btnExportState').onclick = function () {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(bridge.store.state, null, 2)], { type:'application/json' })); a.download = 'kaizo_state_backup.json'; a.click();
+  };
+  $('btnNativeRun').onclick = function () {
+    if (!apiOnline) { $('stateOut').textContent = 'Run "./kaizo_native serve 8787" (pure C99, zero Node!) or "node kaizo_cli.js serve 8787" then open http://127.0.0.1:8787/'; return; }
+    fetch('/api/native/run', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' })
+      .then(function (r) { return r.json(); }).then(function (d) { $('stateOut').textContent = d.stdout || JSON.stringify(d, null, 2); });
+  };
+  $('fileTbin').onchange = function (e) {
+    var f = e.target.files[0]; if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () { $('stateOut').textContent = JSON.stringify(REG.CheckpointLoader.inspectBytes(new Uint8Array(rd.result), TM.crc32Bytes), null, 2); };
+    rd.readAsArrayBuffer(f);
+  };
+
+  /* === TAB 3: SDF, PALETTE, SKETCH & SANITIZED ORIGAMI === */
+  var sdfOps = TS.SdfBytecodeEngine.createDefaultScene(), sdfTime = 0, lastFrame = null;
+  function drawSdf(re) {
+    var t0 = performance.now();
+    if (re || !lastFrame) { sdfTime += 0.35; lastFrame = TS.SdfBytecodeEngine.renderIndexedCPU(sdfOps, 160, 100, sdfTime); }
+    var p0 = performance.now(), pal = TS.IndexedPaletteCycler.buildPalette($('palSel').value);
+    var rgba = TS.IndexedPaletteCycler.resolveRGBA(lastFrame.indexBuf, pal);
+    if ($('chkDenoise').checked) rgba = TS.AtrousDenoiser.denoiseRGBA(rgba, lastFrame.depthBuf, 160, 100, 2);
+    var ctx = $('sdfCanvas').getContext('2d'), img = ctx.createImageData(160, 100); img.data.set(rgba); ctx.putImageData(img, 0, 0);
+    $('sdfMeta').textContent = 'Palette: ' + (performance.now()-p0).toFixed(2) + 'ms | Total: ' + (performance.now()-t0).toFixed(1) + 'ms';
+  }
+  $('btnSdfStep').onclick = function () { drawSdf(true); };
+  $('palSel').onchange = $('chkDenoise').onchange = function () { drawSdf(false); };
+
+  var skCtx = $('sketchCanvas').getContext('2d'), stab = new TS.IntentStabilizer1kHz(), sPts = [], drw = false;
+  $('sketchCanvas').onpointerdown = function () { drw = true; sPts = []; stab = new TS.IntentStabilizer1kHz(); };
+  $('sketchCanvas').onpointermove = function (e) {
+    if (!drw) return;
+    var r = $('sketchCanvas').getBoundingClientRect(), p = stab.filter((e.clientX - r.left)*(320/r.width), (e.clientY - r.top)*(165/r.height));
+    sPts.push(p);
+    if (sPts.length > 1) { var pr = sPts[sPts.length-2]; skCtx.strokeStyle='#4ef2c2'; skCtx.lineWidth=2; skCtx.beginPath(); skCtx.moveTo(pr.x,pr.y); skCtx.lineTo(p.x,p.y); skCtx.stroke(); }
+  };
+  $('sketchCanvas').onpointerup = function () {
+    drw = false; var rec = TS.StrokeToPhysics.recognizeStroke(sPts);
+    $('sketchOut').textContent = 'Recognized: ' + rec.kind + ' @ (' + rec.cx + ',' + rec.cy + ')';
+    skCtx.strokeStyle = '#ffb84d'; skCtx.strokeRect(rec.cx - rec.w/2, rec.cy - rec.h/2, rec.w, rec.h);
+  };
+  $('btnClearSketch').onclick = function () { skCtx.clearRect(0, 0, 320, 165); };
+
+  function runOri() {
+    var st = TS.OrigamiFoldCompiler.compileLaptopStandSVG(+$('oriW').value, +$('oriD').value, +$('oriA').value, 3);
+    lastSvg = st.svg; mountSafeSvg($('oriPreview'), st.svg);
+    $('oriMeta').textContent = 'Stable:' + st.stable + ' | BackH:' + st.backHeightMm + 'mm | BaseD:' + st.baseDepthMm + 'mm';
+  }
+  $('btnOrigami').onclick = runOri;
+  $('btnDlSvg').onclick = function () { if (!lastSvg) runOri(); var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([lastSvg],{type:'image/svg+xml'})); a.download='cut_sheet_1to1.svg'; a.click(); };
+
+  /* === TAB 4: ENERGY-SQUELCHED FSK, FOLEY, 10K CHAOS & TRUST RING === */
+  $('btnFskTx').onclick = function () {
+    var tx = TS.LocalMeshProtocol.modulateFSK($('fskMsg').value, 48000);
+    var rx = REG.HardenedFixes.demodulateFSKSquelched(tx.pcm, 48000, TS.LocalMeshProtocol);
+    var ctx = $('fskCanvas').getContext('2d'); ctx.clearRect(0, 0, 480, 85); ctx.strokeStyle = '#4ef2c2'; ctx.beginPath();
+    for (var x = 0; x < 480; x++) { var y = 42 - tx.pcm[Math.floor((x/480)*Math.min(tx.pcm.length,2400))]*35; if (x===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }
+    ctx.stroke(); playPcm(tx.pcm, 48000);
+    $('fskOut').textContent = 'TX: ' + tx.durationMs + 'ms | Energy-Squelched RX Valid: ' + rx.valid + ' | Decoded: "' + rx.text + '"';
+  };
+  $('btnFM').onclick = function () { playPcm(TS.RealtimeAudioEngine.synthModalFoley('metal',0.9,0.28,48000).pcm, 48000); };
+  $('btnFW').onclick = function () { playPcm(TS.RealtimeAudioEngine.synthModalFoley('wood', 0.9,0.20,48000).pcm, 48000); };
+  $('btnFG').onclick = function () { playPcm(TS.RealtimeAudioEngine.synthModalFoley('glass',0.9,0.28,48000).pcm, 48000); };
+
+  function drawChaos(st) {
+    var ctx = $('chaosCanvas').getContext('2d'), img = ctx.createImageData(100, 100);
+    for (var i = 0; i < 10000; i++) {
+      var h = chaos.health[i], q = chaos.queue[i], o = i * 4;
+      img.data[o] = h<0.2?255:(q>0.75?255:20); img.data[o+1] = h<0.2?40:(q>0.75?180:210); img.data[o+2] = h<0.2?70:(q>0.75?40:140); img.data[o+3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    $('chaosOut').textContent = st ? JSON.stringify(st) : '10,000 nodes healthy.';
+  }
+  $('btnCKill').onclick = function () { chaos.injectFailure(0, 600); drawChaos(chaos.step()); };
+  $('btnCStep').onclick = function () { drawChaos(chaos.step()); };
+  $('btnCReset').onclick = function () { chaos = new TS.ChaosSimulator10K(10000); drawChaos(null); };
+  $('btnPin').onclick = function () { $('trustOut').textContent = JSON.stringify(ring.unlockWithPin($('pinIn').value), null, 2); };
+  $('btnRevoke').onclick = function () { $('trustOut').textContent = JSON.stringify(ring.revokeMember('neighbor_c'), null, 2); };
+
+  refreshPresets(); refreshHeader(); renderFeatureList(''); drawSdf(true); runOri(); drawChaos(null);
+})();
+</script>
+</body>
+</html>

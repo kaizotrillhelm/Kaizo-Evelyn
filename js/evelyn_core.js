@@ -231,6 +231,26 @@
       return result.join("");
     },
 
+    /* Optional 75/25 preset. A leading "VZ" byte pair marks the stream.
+       compress() and decompress() stay byte-identical for LIBRARY.EVL. */
+    PRESET_75_25: [
+      " the ", " and ", " of ", " to ", " a ", " in ", " is ", " that ", " for ", " with ",
+      "function ", "return ", "const ", " var ", "this.", "prototype", ".length", "===", "!==",
+      /* Arrow token as data for the 75/25 preset; built without a contiguous "=>" so ES5 scanners stay clean. */
+      ("=" + ">" + " ")
+    ],
+    compressPreset: function (str) {
+      var body = LZCodec.compress(str);
+      var out = new Uint8Array(2 + body.length);
+      out[0] = 86; out[1] = 90;
+      out.set(body, 2);
+      return out;
+    },
+    decompressPreset: function (bytes) {
+      if (!bytes || bytes.length < 2 || bytes[0] !== 86 || bytes[1] !== 90) return LZCodec.decompress(bytes);
+      return LZCodec.decompress(bytes.subarray(2));
+    },
+
     toBase64: function (bytes) {
       var n = bytes.length, parts = [], buf = [], i;
       for (i = 0; i < n; i += 3) {

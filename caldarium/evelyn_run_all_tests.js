@@ -1,5 +1,5 @@
 /* evelyn_run_all_tests.js - Master Zero-Dependency Test Runner for the Full Evelyn Stack
-   Runs all 27 Evelyn verification suites in order and prints a unified pass/fail report.
+   Runs all 28 Evelyn verification suites in order and prints a unified pass/fail report.
    Usage: node evelyn_run_all_tests.js */
 (function () {
   "use strict";
@@ -30,12 +30,13 @@
     { file: "evelyn_paper_boost_tests.js",    label: "19. Paper Boost 1 (CoE, JitRL, FadeMem, Skimmer, Topo-RAG, Traj)" },
     { file: "evelyn_paper_boost2_tests.js",   label: "20. Paper Boost 2 (Conformal, BudgetCascade, Bloom, UCB, Membox)" },
     { file: "evelyn_paper_boost3_tests.js",   label: "21. Paper Boost 3 (DAG, MMR, CacheGuard, TaintCFI, AutoSR)" },
-    { file: "evelyn_window_engine_tests.js",   label: "22. Window Engine (5:1 SWA, ShortConv, AttnResid & 3D Inspector)" },
-    { file: "evelyn_late2026_tests.js",       label: "23. Late-2026 Core (Steer, PoseCache, Prosody, LEASH, MCP/A2A)" },
-    { file: "evelyn_agent_os_tests.js",       label: "24. Agent OS 2027 (eight platform pillars)" },
-    { file: "evelyn_sovereign_local_tests.js",label: "25. Sovereign Local AI (Auto-Bench, LAN Pool, Redactor & Manifest)" },
-    { file: "evelyn_chums_tests.js",          label: "26. Chum Loft (Echoes and DritchChums: care, friends, kin, races, duels)" },
-    { file: "evelyn_bookgames_tests.js",     label: "27. Book Games (a game from any book: characters, ideas, styles, archive)" }
+    { file: "evelyn_paper_boost4_tests.js",   label: "22. Paper Boost 4 (HierModules, HiddenBranch, Recovery, Faith, Rules)" },
+    { file: "evelyn_window_engine_tests.js",   label: "23. Window Engine (5:1 SWA, ShortConv, AttnResid & 3D Inspector)" },
+    { file: "evelyn_late2026_tests.js",       label: "24. Late-2026 Core (Steer, PoseCache, Prosody, LEASH, MCP/A2A)" },
+    { file: "evelyn_agent_os_tests.js",       label: "25. Agent OS 2027 (eight platform pillars)" },
+    { file: "evelyn_sovereign_local_tests.js",label: "26. Sovereign Local AI (Auto-Bench, LAN Pool, Redactor & Manifest)" },
+    { file: "evelyn_chums_tests.js",          label: "27. Chum Loft (Echoes and DritchChums: care, friends, kin, races, duels)" },
+    { file: "evelyn_bookgames_tests.js",     label: "28. Book Games (a game from any book: characters, ideas, styles, archive)" }
   ];
 
   var passed = 0, failed = 0, missing = 0, tAll = Date.now();

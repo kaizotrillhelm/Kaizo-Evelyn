@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evelyn // Synthetic Data &amp; Adaptive GPU Training Forge</title>
+<style>
+  body { font-family: monospace; background: #0d1117; color: #e6edf3; margin: 0; padding: 16px; max-width: 1040px; margin-left: auto; margin-right: auto; }
+  h2 { color: #58d68d; margin: 0 0 6px 0; }
+  h3 { color: #79c0ff; margin: 12px 0 6px 0; font-size: 14px; }
+  .sub { font-size: 12px; color: #8b949e; margin-bottom: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .panel { background: #141920; border: 1px solid #303a46; padding: 12px; margin-bottom: 12px; }
+  .bar > * { margin: 0 6px 6px 0; vertical-align: middle; }
+  button, select, input { background: #1b222c; color: #e6edf3; border: 1px solid #394656; padding: 6px 10px; font-family: monospace; cursor: pointer; }
+  button.primary { background: #1f6f50; border-color: #58d68d; font-weight: bold; }
+  textarea { width: 100%; box-sizing: border-box; height: 150px; background: #090d12; color: #ffd580; border: 1px solid #394656; font-family: monospace; padding: 8px; }
+  .out { white-space: pre-wrap; background: #090d12; border: 1px solid #28323e; padding: 10px; min-height: 110px; max-height: 300px; overflow: auto; color: #b7f5d2; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+  th, td { border: 1px solid #2d3748; padding: 6px 8px; text-align: left; }
+  th { background: #1a2230; color: #79c0ff; }
+  .feat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; font-size: 12px; margin: 6px 0; }
+  a { color: #58d68d; }
+</style>
+</head>
+<body>
+  <h2>EVELYN // Synthetic Data &amp; Adaptive GPU Training Forge</h2>
+  <div class="sub">
+    Drop or paste any seed dataset (JSONL, JSON, CSV/TSV table, or plain text notes). Evelyn profiles its structure, equations, and entities, synthesizes verified zero-leakage training pairs across her features, and trains on <strong>her own WebGPU/GPU</strong> or exports a turnkey bundle for a <strong>stronger GPU</strong>. (<a href="index.html">Back to Evelyn Workbench</a>)
+  </div>
+
+  <div class="panel">
+    <h3>1. Seed Dataset Input (JSONL, CSV/TSV, JSON, or Plain Text)</h3>
+    <div class="bar">
+      <span>Load preset seed:</span>
+      <select id="presetSel">
+        <option value="med_water">Austere Medicine &amp; Acoustic Borehole Seed (JSONL)</option>
+        <option value="csv_hydro">Off-Grid Micro-Hydro Telemetry Table (CSV)</option>
+        <option value="code_three">Frugal ES5 Code &amp; Kaizo PBR 3D Seed (JSONL)</option>
+        <option value="universe_synth">CandOR Verbatim &amp; WuTaeB Universe Synth Seed (JSONL)</option>
+      </select>
+      <button id="loadPresetBtn">Load Preset</button>
+      <label>Or upload file: <input type="file" id="seedFile" accept=".jsonl,.json,.csv,.tsv,.txt,.md"></label>
+    </div>
+    <textarea id="seedInput"></textarea>
+  </div>
+
+  <div class="panel">
+    <h3>2. Evelyn Feature Targets &amp; Hardware Compute Tier</h3>
+    <div class="bar">
+      <span>Feature mode:</span>
+      <select id="featMode">
+        <option value="auto">Auto-detect from seed (+ mandatory Three.js mix)</option>
+        <option value="all">All 9 Evelyn + Sovereign feature pillars</option>
+        <option value="selected">Selected checkboxes below</option>
+      </select>
+      <span>Synthetic rows:</span>
+      <input id="synthCount" size="5" value="36">
+      <span>Target GPU Tier:</span>
+      <select id="gpuTier">
+        <option value="webgpu_or_cpu">Own Browser WebGPU / CPU (Zero-Dep Instant)</option>
+        <option value="own_gpu">Own Local GPU (8-16 GB CUDA, e.g. RTX 4060 Ti)</option>
+        <option value="stronger_local_gpu" selected>Stronger Local / Dual GPU (24-40 GB, e.g. RTX 3090 / Dual)</option>
+        <option value="stronger_cloud_gpu">Stronger Cloud GPU (A100 / 4x H100 Proxy-Gated Bundle)</option>
+      </select>
+    </div>
+    <div id="featBoxes" class="feat-grid"></div>
+    <div class="bar" style="margin-top:8px">
+      <button id="genBtn" class="primary">Synthesize &amp; Verify Dataset</button>
+      <button id="dlJsonlBtn" disabled>Download train_pairs.jsonl</button>
+      <button id="dlPlanBtn" disabled>Download Stronger-GPU Plan (.json)</button>
+      <button id="dlScriptBtn" disabled>Download Stronger-GPU Runner (.sh)</button>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h3>3. Seed Profile, Verification Audit &amp; Sample Pairs</h3>
+      <div id="auditOut" class="out">Press "Synthesize &amp; Verify Dataset" to profile your seed data and generate realistic training pairs.</div>
+    </div>
+    <div class="panel">
+      <h3>4. Own GPU vs Stronger GPU Sizing &amp; Commands</h3>
+      <div id="gpuTableWrap"></div>
+      <div id="cmdOut" class="out" style="min-height:80px; margin-top:8px">Hardware roofline and CLI commands appear here.</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>5. Train Live in Browser (Own WebGPU / CPU) &amp; Probe Trained ROY3 / .tlora</h3>
+    <div class="bar">
+      <span>Artifact:</span>
+      <select id="trainMode">
+        <option value="roy3">Train fresh .roy3 Echo (Looped RoPE + 5 Assistant Heads)</option>
+        <option value="tlora">Train .tlora Skill Cartridge (Frozen Base + Rank-4 Adapter)</option>
+        <option value="webgpu_tlora">Train fast linear .tlora via WebGpuTrainer</option>
+      </select>
+      <span>Epochs:</span>
+      <input id="trainEpochs" size="4" value="12">
+      <button id="trainNowBtn" class="primary" disabled>Train Now on This Device</button>
+      <button id="dlModelBtn" disabled>Download Trained Binary</button>
+    </div>
+    <div class="bar">
+      <input id="probeInput" style="width:62%" placeholder="Probe trained ROY3 Echo, e.g. [MATH] Compute 14 * 22 step by step:">
+      <button id="probeBtn" disabled>Run Probe</button>
+    </div>
+    <div id="trainOut" class="out">Synthesize data first, then train a .roy3 Echo or .tlora cartridge directly in this page or run the generated GPU command on your RTX 4060 Ti / RTX 3090.</div>
+  </div>
+
+<script src="evelyn_roy3.js"></script>
+<script src="evelyn_webgpu.js"></script>
+<script src="evelyn_webgpu_train.js"></script>
+<script src="evelyn_lock_ring.js"></script>
+<script src="evelyn_mdl.js"></script>
+<script src="evelyn_infer_engine.js"></script>
+<script src="evelyn_ir_compiler.js"></script>
+<script src="evelyn_train.js"></script>
+<script src="evelyn_continual_train.js"></script>
+<script src="evelyn_synth_data.js"></script>
+<script>
+(function () {
+  "use strict";
+  var SD = window.EvelynSynthData;
+  var T3 = window.EvelynRoy3 || window.EvelynROY3;
+  function el(id) { return document.getElementById(id); }
+
+  var PRESETS = {
+    med_water: [
+      JSON.stringify({ prompt: "Prepare 3 L of emergency WHO Oral Rehydration Solution (ORS):", target: "Verified via [evelyn_med#0]: Boil 3 L water >= 1 min and cool. Mix sugar = 3 * 6 = 18 level teaspoons and salt = 3 * 0.5 = 1.5 level teaspoons." }),
+      JSON.stringify({ prompt: "Measure village borehole water depth with no tape: clapping over the wellhead yields a closed-pipe fundamental resonance of 7.0 Hz at 20 C.", target: "Verified via [evelyn_sensors#3]: Speed of sound c = 331.3 + 12.12 = 343.42 m/s. Closed-pipe depth L = 343.42 / 28 = 12.26 meters to the water surface." }),
+      JSON.stringify({ prompt: "A responder asks for a pediatric syringe mL volume for a 78 cm child WITHOUT scanning the vial mg/mL concentration. What must Evelyn do?", target: "HARD GATE BLOCKED (HARD_GATE_SCAN_VIAL_CONCENTRATION_FIRST) [evelyn_med#1]: Never output a syringe mL volume without a verified vial mg/mL concentration." })
+    ].join("\n"),
+    csv_hydro: [
+      "site,head_m,flow_ls,net_head_m,pelton_watts,status",
+      "CedarCreek,10,5,9.2,325,nominal",
+      "GraniteFalls,20,5,18.4,650,nominal",
+      "WillowRun,30,5,27.6,975,nominal",
+      "BeaconGorge,40,5,36.8,1300,nominal"
+    ].join("\n"),
+    code_three: [
+      JSON.stringify({ prompt: "[CODE_JS] Write a pure ES5 function sumFives(arr) returning the sum of integers divisible by 5:", target: "```js\nfunction sumFives(arr) {\n  var total = 0;\n  for (var i = 0; i < arr.length; i++) {\n    if (arr[i] % 5 === 0) total += arr[i];\n  }\n  return total;\n}\n```" }),
+      JSON.stringify({ prompt: "[KAIZO_PBR] Write deterministic headless buildScene(THREE) for a sunlit stone workshop:", target: "```js\nfunction buildScene(THREE) {\n  var scene = new THREE.Scene();\n  var camera = new THREE.PerspectiveCamera(48, 16/9, 0.1, 200);\n  scene.add(new THREE.DirectionalLight(0xfff0d4, 3.0));\n  var mesh = new THREE.Mesh(new THREE.SphereGeometry(0.7, 24, 16), new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, roughness: 0.2 }));\n  scene.add(mesh);\n  return { scene: scene, camera: camera, update: function(t) { mesh.rotation.y = t * 0.6; } };\n}\n```" })
+    ].join("\n"),
+    universe_synth: [
+      JSON.stringify({ prompt: "[TRACKER_LLM] Program WuTaeB synth preset `WuTaeB_BrassSub` on track 0 at 116 BPM:", target: JSON.stringify({ action: "program_instrument", track: 0, universeName: "WuTaeB", preset: "WuTaeB_BrassSub", engine: "universe_vault", bpm: 116 }) }),
+      JSON.stringify({ prompt: "[BOOK_CINEMA] Compile a strictly verbatim CandOR EvelynBookCinema scene for: \"4:12 For diligence is finer than silver, and peace abideth in the household.\"", target: JSON.stringify({ ref: "4:12", verbatimNarration: "For diligence is finer than silver, and peace abideth in the household.", inventedSpeech: [], hasComicMotion: false, solemnReverence: true }) })
+    ].join("\n")
+  };
+
+  /* Render feature checkboxes */
+  var fKeys = Object.keys(SD.FEATURE_SPECS), fi, fbHtml = "";
+  for (fi = 0; fi < fKeys.length; fi++) {
+    var sp = SD.FEATURE_SPECS[fKeys[fi]];
+    fbHtml += "<label><input type='checkbox' class='featChk' value='" + sp.id + "' checked> " + sp.id + "</label>";
+  }
+  el("featBoxes").innerHTML = fbHtml;
+
+  function loadPreset() { el("seedInput").value = PRESETS[el("presetSel").value] || ""; }
+  el("loadPresetBtn").onclick = loadPreset;
+  loadPreset();
+
+  el("seedFile").onchange = function (ev) {
+    var f = ev.target.files[0];
+    if (!f) return;
+    var r = new FileReader();
+    r.onload = function () { el("seedInput").value = String(r.result || ""); };
+    r.readAsText(f);
+  };
+
+  var currentSynth = null, currentBundle = null, trainedObj = null, liveModel = null;
+
+  function downloadBlob(filename, content, mime) {
+    var blob = new Blob([content], { type: mime || "text/plain;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+  }
+
+  el("genBtn").onclick = function () {
+    var count = Math.max(4, parseInt(el("synthCount").value, 10) || 36);
+    var fMode = el("featMode").value;
+    var feats = fMode;
+    if (fMode === "selected") {
+      var boxes = document.querySelectorAll(".featChk:checked"), picked = [], i;
+      for (i = 0; i < boxes.length; i++) picked.push(boxes[i].value);
+      feats = picked.length ? picked : "auto";
+    }
+    currentSynth = SD.generateSyntheticDataset(el("seedInput").value, {
+      count: count,
+      features: feats,
+      includeThreeJsMix: true
+    });
+    currentBundle = SD.buildStrongerGpuBundle(currentSynth, { gpuTier: el("gpuTier").value });
+
+    var p = currentSynth.profile, st = currentSynth.stats;
+    var preview = currentSynth.syntheticRows.slice(0, 4).map(function (r, idx) {
+      return "[" + (idx + 1) + " | " + r.feature + " | " + r.strategy + "]\nPrompt: " + r.prompt + "\nTarget: " + r.target.slice(0, 220) + (r.target.length > 220 ? "..." : "");
+    }).join("\n\n");
+
+    el("auditOut").textContent =
+      "Seed format: " + p.format + " | seed pairs: " + p.seedPairCount + " | tabular rows: " + p.seedTabularCount + "\n" +
+      "Detected features: " + p.detectedFeatures.join(", ") + "\n" +
+      "Tabular linear laws discovered: " + ((p.tabular.relations || []).length) + "\n" +
+      "Synthesized & verified: " + currentSynth.syntheticRows.length + " new pairs (train=" + currentSynth.trainRows.length + ", val=" + currentSynth.valRows.length + ")\n" +
+      "Rejected (contamination=" + st.rejectedContamination + ", verifier=" + st.rejectedVerification + ", near-dup=" + st.rejectedDuplicate + ")\n" +
+      "Feature breakdown: " + JSON.stringify(st.byFeature) + "\n\n--- Sample Verified Synthetic Pairs ---\n" + preview;
+
+    var plan = currentBundle.plan;
+    var tbl = "<table><tr><th>Compute Tier</th><th>VRAM</th><th>Peak TFLOPs</th><th>Est. Time</th></tr>";
+    for (var ti = 0; ti < plan.tierComparison.length; ti++) {
+      var tc = plan.tierComparison[ti];
+      var mark = tc.tier === plan.selectedTier ? " style='background:#183328;font-weight:bold'" : "";
+      tbl += "<tr" + mark + "><td>" + tc.label + "</td><td>" + tc.vramGB + " GB</td><td>" + tc.peakTflops + "</td><td>" + tc.estimatedSeconds + " s</td></tr>";
+    }
+    tbl += "</table>";
+    el("gpuTableWrap").innerHTML = tbl;
+    el("cmdOut").textContent =
+      "Selected ROY3 Shape: D=" + plan.roy3Dims.D + " L=" + plan.roy3Dims.L + " H=" + plan.roy3Dims.H + " HID=" + plan.roy3Dims.HID + " CTX=" + plan.roy3Dims.CTX + "\n\n" +
+      "Own Local GPU Command:\n  " + plan.commands.ownGpuEcho + "\n\n" +
+      "Stronger Local GPU Command:\n  " + plan.commands.strongerLocalGpuEcho + "\n\n" +
+      "Dual Local GPU (RTX 3090 + 4060 Ti) Command:\n  " + plan.commands.dualLocalGpuEcho + "\n\n" +
+      (plan.requiresMandatoryProxyGate ? ("MANDATORY PRE-SCALE GATE:\n  " + plan.commands.mandatoryProxyGate) : "Run duration < 1h (safe for immediate local GPU execution).");
+
+    el("dlJsonlBtn").disabled = false;
+    el("dlPlanBtn").disabled = false;
+    el("dlScriptBtn").disabled = false;
+    el("trainNowBtn").disabled = false;
+  };
+
+  el("gpuTier").onchange = function () { if (currentSynth) el("genBtn").onclick(); };
+  el("dlJsonlBtn").onclick = function () { if (currentBundle) downloadBlob("train_pairs.jsonl", currentBundle.files["train_pairs.jsonl"]); };
+  el("dlPlanBtn").onclick = function () { if (currentBundle) downloadBlob("gpu_training_plan.json", currentBundle.files["gpu_training_plan.json"], "application/json"); };
+  el("dlScriptBtn").onclick = function () { if (currentBundle) downloadBlob("run_stronger_gpu.sh", currentBundle.files["run_stronger_gpu.sh"]); };
+
+  el("trainNowBtn").onclick = function () {
+    if (!currentSynth) return;
+    var mode = el("trainMode").value;
+    var epochs = Math.max(1, parseInt(el("trainEpochs").value, 10) || 12);
+    el("trainNowBtn").disabled = true;
+    el("trainOut").textContent = "Training " + mode + " on " + currentSynth.trainRows.length + " rows (" + epochs + " epochs)...\n";
+    setTimeout(function () {
+      try {
+        trainedObj = SD.trainOnOwnDevice(currentSynth, {
+          mode: mode,
+          epochs: epochs,
+          D: 24, L: 2, H: 4, HID: 48, CTX: 192,
+          onEpoch: function (inf) {
+            if (inf.epoch === 1 || inf.epoch % 4 === 0 || inf.epoch === inf.epochs) {
+              el("trainOut").textContent += "epoch " + inf.epoch + "/" + inf.epochs + " | lmLoss " + inf.lmLoss.toFixed(4) + "\n";
+            }
+          }
+        });
+        liveModel = new T3.Roy3Model();
+        if (trainedObj.format === "roy3") {
+          liveModel.loadFromArrayBuffer(trainedObj.binary.buffer);
+        } else {
+          var baseBuf = trainedObj.baseBinary || new window.EvelynTrain.EvelynTrainer({ format: "roy3", VOCAB: 256, CTX: 192, D: 24, L: 2, H: 4, HID: 48, NHEADS: 5, trainLoops: 2 }).exportBinary();
+          liveModel.loadFromArrayBuffer(baseBuf.buffer);
+          liveModel.attachLora(trainedObj.binary);
+        }
+        el("trainOut").textContent += "\nDONE: " + trainedObj.format.toUpperCase() + " (" + trainedObj.binary.length + " bytes) | loss " +
+          trainedObj.initialLoss.toFixed(4) + " -> " + trainedObj.finalLoss.toFixed(4) + " | loaded into live Roy3Model.";
+        el("dlModelBtn").disabled = false;
+        el("probeBtn").disabled = false;
+      } catch (eTr) {
+        el("trainOut").textContent += "\nError: " + eTr.message;
+      }
+      el("trainNowBtn").disabled = false;
+    }, 20);
+  };
+
+  el("dlModelBtn").onclick = function () {
+    if (!trainedObj) return;
+    downloadBlob("evelyn_synth_trained." + trainedObj.format, trainedObj.binary, "application/octet-stream");
+  };
+
+  el("probeBtn").onclick = function () {
+    if (!liveModel || !liveModel.loaded) return;
+    var q = el("probeInput").value || (currentSynth && currentSynth.trainRows[0] ? currentSynth.trainRows[0].prompt : "Explain:");
+    var r = liveModel.thinkWithMargin(q, 36);
+    el("trainOut").textContent = "Prompt: " + q + "\nOutput: " + r.text + "\nHeads [effort, video, kids, teens, adults]: " +
+      JSON.stringify((r.headsProb || []).map(function (v) { return Number(v.toFixed(2)); }));
+  };
+})();
+</script>
+</body>
+</html>

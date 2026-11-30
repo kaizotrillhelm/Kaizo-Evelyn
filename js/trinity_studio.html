@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evelyn Sovereign Trinity Deck (Kaizo / Candor / Evelyn)</title>
+<style>
+  body { font-family: monospace; background: #0d1117; color: #e6edf3; margin: 0 auto; padding: 14px; max-width: 960px; line-height: 1.45; }
+  h1 { color: #58d68d; font-size: 1.3rem; margin: 0 0 4px 0; }
+  .sub { color: #8b949e; font-size: 12px; margin-bottom: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  button, input, select, textarea { background: #161b22; color: #e6edf3; border: 1px solid #30363d; padding: 7px 12px; font-family: monospace; }
+  button { cursor: pointer; }
+  button.active { background: #1f6f50; border-color: #58d68d; font-weight: bold; }
+  button.warn { background: #5a3e1b; border-color: #d29922; }
+  .card { border: 1px solid #30363d; background: #131820; padding: 12px; margin-bottom: 12px; }
+  .out { white-space: pre-wrap; background: #090c10; border: 1px solid #21262d; padding: 10px; min-height: 110px; color: #b7f5d2; font-size: 12px; }
+  textarea { width: 100%; box-sizing: border-box; height: 70px; }
+  .pill { display: inline-block; padding: 2px 8px; border: 1px solid #394656; background: #1b222c; font-size: 11px; margin-right: 6px; }
+</style>
+</head>
+<body>
+  <h1>EVELYN TRINITY SOVEREIGN STUDIO // KAIZO · CANDOR · EVELYN</h1>
+  <div class="sub">100% Offline, file:// Safe, Zero Cloud, Zero Telemetry. Adaptive Path A (JS / WASM SIMD128 / 14-Entry Mirror-Folded Ternary) + Path B (Bare-Metal C/ASM Daemon).</div>
+
+  <div class="card">
+    <div id="hwBar" class="sub">Probing silicon...</div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnForge" class="active">1. Forge Base ROY3 + 3 Hot-Swap .tlora Cartridges (Offline CPU)</button>
+      <label><input type="checkbox" id="chkMirror"> 14-Entry Mirror-Folded Ternary LUT Mode</label>
+    </div>
+    <div class="row">
+      <span>Active Persona (&lt;1 ms switch):</span>
+      <button id="pKaizo" data-p="kaizo">KAIZO (3D / Cinema / 33-Synth / Tools)</button>
+      <button id="pCandor" data-p="candor">CANDOR (40/40/15/5 Encyclopedia &amp; Verbatim Castle)</button>
+      <button id="pEvelyn" data-p="evelyn" class="active">EVELYN (Survival / Medicine / E-Waste / Poverty-Shield)</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <strong>Quick Verified Presets:</strong>
+      <button id="preKaizoSynth">Kaizo: Program Taiyo Guitar Synth JSON</button>
+      <button id="preCandorBook">Candor: Verbatim Scripture Cinema Lock</button>
+      <button id="preEvelynMed">Evelyn: Pediatric Broselow Epinephrine Guard</button>
+      <button id="preEvelynBraille">Evelyn: Soda-Can UEB Braille ("4g")</button>
+    </div>
+    <textarea id="qIn">How do we prevent pellagra on dried maize and cool insulin without electricity?</textarea>
+    <div class="row" style="margin-top:8px">
+      <button id="btnAsk" class="active">Execute Sovereign Query</button>
+      <label><input type="checkbox" id="chkTypo" checked> Socratic Child-Typo Patcher</label>
+    </div>
+    <div id="ansOut" class="out">Click "1. Forge Base ROY3 + 3 Hot-Swap .tlora Cartridges" or run any preset immediately!</div>
+  </div>
+
+<script src="evelyn_core.js"></script>
+<script src="evelyn_kernel.js"></script>
+<script src="evelyn_stream.js"></script>
+<script src="evelyn_lock_ring.js"></script>
+<script src="evelyn_mdl.js"></script>
+<script src="evelyn_subword.js"></script>
+<script src="evelyn_roy3.js"></script>
+<script src="evelyn_train.js"></script>
+<script src="evelyn_continual_train.js"></script>
+<script src="evelyn_turbo.js"></script>
+<script src="evelyn_turbo_mirror.js"></script>
+<script src="evelyn_cartridges.js"></script>
+<script src="evelyn_code_hygiene.js"></script>
+<script src="evelyn_inkling_agent.js"></script>
+<script src="evelyn_syntax_reasoner.js"></script>
+<script src="evelyn_book_cinema.js"></script>
+<script src="evelyn_science_sensors.js"></script>
+<script src="evelyn_medical_lifesaver.js"></script>
+<script src="evelyn_poverty_civic_ag.js"></script>
+<script src="evelyn_code_cinema_fab.js"></script>
+<script src="evelyn_analog_dsp_studio.js"></script>
+<script src="evelyn_kaizostria_audio_ark.js"></script>
+<script src="evelyn_tracker_synth_bridge.js"></script>
+<script src="evelyn_socratic.js"></script>
+<script src="evelyn_audit_pass4_master.js"></script>
+<script src="evelyn_metal_bridge.js"></script>
+<script src="evelyn_permutations.js"></script>
+<script src="evelyn_trinity_hub.js"></script>
+<script>
+(function () {
+  var HubCtor = EvelynTrinityHub.EvelynTrinityHub || EvelynTrinityHub;
+  var hub = new HubCtor({ defaultPersona: "evelyn" });
+  var extraOpts = {};
+  function $(id) { return document.getElementById(id); }
+
+  function renderHw() {
+    var c = hub.capabilities;
+    $("hwBar").innerHTML =
+      "<span class='pill'>Tier: " + c.hardwareTier + "</span>" +
+      "<span class='pill'>JS Kernel: " + c.activeJsKernel + "</span>" +
+      "<span class='pill'>WASM SIMD128: " + c.wasmSimd128 + "</span>" +
+      "<span class='pill'>Bare-Metal ASM: " + (c.metalDaemonLive ? ("ONLINE (" + c.metalTier + ")") : "standby (Path A active)") + "</span>" +
+      "<span class='pill'>Probe: " + c.probeMs + " ms</span>";
+  }
+  hub.probeAllBackends(renderHw);
+
+  function setPersonaUi(p) {
+    var sw = hub.switchPersona(p);
+    ["pKaizo", "pCandor", "pEvelyn"].forEach(function (id) {
+      $(id).className = $(id).getAttribute("data-p") === p ? "active" : "";
+    });
+    $("ansOut").textContent = "Switched to " + sw.title + " in " + sw.switchMs + " ms (" + sw.shelfEntries + " zero-RAM shelf cards active).";
+  }
+  ["pKaizo", "pCandor", "pEvelyn"].forEach(function (id) {
+    $(id).onclick = function () { extraOpts = {}; setPersonaUi(this.getAttribute("data-p")); };
+  });
+
+  $("btnForge").onclick = function () {
+    $("ansOut").textContent = "Forging Base ROY3 + Kaizo/Candor/Evelyn .tlora cartridges & auditing quotas...\n";
+    setTimeout(function () {
+      var t0 = performance.now();
+      var deck = EvelynPermutations.forgeTrinityCartridgeDeck({
+        D: 24, L: 2, H: 4, HID: 48, baseEpochs: 6, loraEpochs: 6, rowsPerPerm: 20
+      });
+      hub = new HubCtor({
+        deck: deck,
+        defaultPersona: hub.activePersona,
+        useMirrorTernary: $("chkMirror").checked
+      });
+      renderHw();
+      var bal = deck.cartridges.candor.candorBalance;
+      $("ansOut").textContent =
+        "TRINITY DECK FORGED IN " + ((performance.now() - t0) / 1000).toFixed(2) + " s!\n" +
+        "  Base ROY3      : " + deck.baseBinary.byteLength + " B (CRC32=0x" + deck.baseCrc.toString(16) + ")\n" +
+        "  Kaizo  .tlora  : " + deck.cartridges.kaizo.tlora.byteLength + " B | audit ok=" + deck.cartridges.kaizo.audit.ok + "\n" +
+        "  Candor .tlora  : " + deck.cartridges.candor.tlora.byteLength + " B | exact 40/40/15/5 balance=" + JSON.stringify(bal.ratios) + " (drift=" + bal.maxDrift + ")\n" +
+        "  Evelyn .tlora  : " + deck.cartridges.evelyn.tlora.byteLength + " B | audit ok=" + deck.cartridges.evelyn.audit.ok;
+    }, 20);
+  };
+
+  $("preKaizoSynth").onclick = function () {
+    extraOpts = {};
+    setPersonaUi("kaizo");
+    $("qIn").value = '{"action":"program_instrument","id":2,"preset":"taiyo","stompPedal":"taiyo"}';
+    $("btnAsk").onclick();
+  };
+  $("preCandorBook").onclick = function () {
+    extraOpts = {};
+    setPersonaUi("candor");
+    $("qIn").value = "BOOK_CINEMA: 1:1 Now the LORD had prepared a great fish to swallow up Jonah.\n1:2 Write the vision, and make it plain.";
+    $("btnAsk").onclick();
+  };
+  $("preEvelynMed").onclick = function () {
+    setPersonaUi("evelyn");
+    extraOpts = { broselow: { lengthCm: 90, drugOrVial: "epinephrine_im_anaphylaxis", vialOrMgKg: 1.0 } };
+    $("qIn").value = "Broselow 90 cm child anaphylaxis IM epinephrine (scanned vial: 1.0 mg/mL)";
+    $("btnAsk").onclick();
+  };
+  $("preEvelynBraille").onclick = function () {
+    setPersonaUi("evelyn");
+    extraOpts = { brailleLabel: "4g" };
+    $("qIn").value = "Emboss soda-can UEB Braille medicine foil for '4g'";
+    $("btnAsk").onclick();
+  };
+
+  $("btnAsk").onclick = function () {
+    extraOpts.typoRepair = $("chkTypo").checked;
+    hub.ask($("qIn").value, extraOpts, function (err, res) {
+      extraOpts = {};
+      if (err) { $("ansOut").textContent = "Error: " + err.message; return; }
+      $("ansOut").textContent =
+        "[" + res.persona.toUpperCase() + " | Tier " + res.tier + " | Backend: " + res.backend + " | Verified: " + res.verified + "]\n\n" +
+        res.answer +
+        (res.gate && !res.gate.ok ? ("\n\n[Castle Gate Clamped Draft -> " + res.gate.errors.join("; ") + "]") : "");
+    });
+  };
+})();
+</script>
+</body>
+</html>
