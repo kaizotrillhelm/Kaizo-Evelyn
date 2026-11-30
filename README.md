@@ -1,4 +1,4 @@
-Evelyn is a trained from scratch Small Language Model capable of coding and other useful tasks.  In one sentence: Evelyn is a self-contained, dependency-free offline AI OS, neural engine, knowledge ark, and creative/learning playground engineered to squeeze real intelligence and utility out of everything from junked hardware to local GPU clusters.
+Evelyn is a trained from scratch Small Language Model Collection capable of coding and other useful tasks.  In one sentence: Evelyn is a self-contained, dependency-free offline AI OS, neural engine, knowledge ark, and creative/learning playground engineered to squeeze real intelligence and utility out of everything from junked hardware to local GPU clusters.
 
 Evelyn is just a regular girl, who wants the best for everybody that she likes, and has agreed to license her Echoes to help make sure that you have access to important information and technological features in the best of times and the worst of times!
 
