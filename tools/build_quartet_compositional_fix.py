@@ -84,6 +84,317 @@ def fix_candor_case(s: str) -> str:
     return re.sub(r"\b[Cc]andor\b", "CandOR", s)
 
 
+def _get_bpe_or_byte_codec():
+    import train_roy3 as t3
+    tok_path = ROOT / "models" / "quartet_3loop_8k" / "quartet_vocab8192_bpe.json"
+    if tok_path.is_file():
+        tok = t3.load_tokenizer(str(tok_path))
+        return tok.encode, tok.decode
+    return (
+        lambda txt: t3.encode_tokens(txt, 256),
+        lambda ids: bytes([x for x in ids if 1 < x < 128]).decode("ascii", errors="ignore"),
+    )
+
+
+def calibrate_prompt_to_exact_tokens(base_text: str, section_pool: list[str], target_tokens: int, enc_fn, dec_fn) -> str:
+    """Builds a contiguous single-body brief whose encoded token count equals target_tokens (95% of CTX)."""
+    chunks = [base_text.rstrip()]
+    idx = 0
+    while len(enc_fn("\n\n".join(chunks))) < target_tokens + 24:
+        chunks.append(section_pool[idx % len(section_pool)])
+        idx += 1
+    full_txt = "\n\n".join(chunks)
+    ids = [tid if tid > 1 else 32 for tid in enc_fn(full_txt)]
+    trimmed = dec_fn(ids[:target_tokens])
+    cur_ids = enc_fn(trimmed)
+    # Fine-adjust trailing ASCII filler so len(enc_fn(trimmed)) == target_tokens
+    pad_tokens = [" .", " ;", " 0", " 1", " a", " b", ".", " "]
+    guard = 0
+    while len(cur_ids) != target_tokens and guard < 64:
+        guard += 1
+        if len(cur_ids) > target_tokens:
+            excess = len(cur_ids) - target_tokens
+            trimmed = dec_fn(cur_ids[:max(1, len(cur_ids) - excess)])
+            cur_ids = enc_fn(trimmed)
+        else:
+            matched = False
+            need = target_tokens - len(cur_ids)
+            for pt in pad_tokens:
+                cand = trimmed + pt
+                c_len = len(enc_fn(cand))
+                if c_len == target_tokens or (c_len > len(cur_ids) and c_len <= target_tokens):
+                    trimmed = cand
+                    cur_ids = enc_fn(trimmed)
+                    matched = True
+                    if c_len == target_tokens:
+                        break
+            if not matched:
+                trimmed = trimmed + (" x" * max(1, need))
+                cur_ids = enc_fn(trimmed)
+    return fix_candor_case(trimmed)
+
+
+def load_four_scene_prompts_2026_11_29() -> list[tuple[str, str]]:
+    """Loads the four full-length scene prompts from docs/THREEJS_SCENE_PROMPTS_2026-11-29.md."""
+    doc_path = ROOT.parent / "docs" / "THREEJS_SCENE_PROMPTS_2026-11-29.md"
+    if not doc_path.is_file():
+        return []
+    raw = doc_path.read_text(encoding="utf-8")
+    parts = re.split(r"(?m)^##\s+\d+\.\s+", raw)
+    out: list[tuple[str, str]] = []
+    for chunk in parts[1:]:
+        lines = chunk.strip().splitlines()
+        if not lines:
+            continue
+        title = lines[0].strip()
+        body = "\n".join(lines[1:]).strip()
+        out.append((title, fix_candor_case("[THREE_SCENE] " + title + "\n\n" + body)))
+    return out
+
+
+def build_r170_scene_html_for_brief(title: str, seed_num: int) -> str:
+    """Clean standalone Three.js r170 HTML5 target passing audit_html with deterministic scrub + 16:9/9:16 toggle."""
+    safe_title = fix_candor_case(title)
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{safe_title}</title>
+<script type="importmap">
+{{
+  "imports": {{
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }}
+}}
+</script>
+<style>
+html,body{{margin:0;width:100%;height:100%;overflow:hidden;background:#09111b;color:#f1f5f9;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center}}
+#stage{{position:relative;width:100vw;height:56.25vw;max-height:100vh;max-width:177.78vh;overflow:hidden}}
+#stage.tall{{width:56.25vh;height:100vh;max-width:100vw;max-height:177.78vw}}
+#bar{{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:10;background:rgba(9,17,27,0.88);border:1px solid #334155;border-radius:8px;padding:6px 12px;display:flex;gap:10px;align-items:center}}
+button{{background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:6px;padding:4px 10px;cursor:pointer}}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="bar">
+  <button id="playBtn">Pause</button>
+  <input id="scrub" type="range" min="0" max="60" step="0.05" value="0">
+  <span id="readout">0.0s</span>
+  <button id="aspectBtn">16:9 / 9:16</button>
+  <span id="stats" style="display:none">0.0ms</span>
+</div>
+<script type="module">
+import * as THREE from 'three';
+function mulberry32(a) {{
+  return function() {{
+    let t = a += 0x6D2B79F5;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }};
+}}
+const stage = document.getElementById('stage');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0c1824');
+const camera = new THREE.PerspectiveCamera(48, 16 / 9, 0.1, 4000);
+const renderer = new THREE.WebGLRenderer({{ antialias: true }});
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+stage.appendChild(renderer.domElement);
+const sun = new THREE.DirectionalLight('#fff3db', 2.8);
+sun.position.set(40, 65, 30);
+scene.add(sun, new THREE.HemisphereLight('#bae6fd', '#334155', 0.45));
+const rng = mulberry32({seed_num});
+const count = 96;
+const inst = new THREE.InstancedMesh(
+  new THREE.BoxGeometry(1.2, 0.18, 1.2),
+  new THREE.MeshPhysicalMaterial({{ color: '#dbeafe', metalness: 0.85, roughness: 0.08, clearcoat: 0.9 }}),
+  count
+);
+const dummy = new THREE.Object3D();
+const bases = [];
+for (let i = 0; i < count; i++) {{
+  const r = 8 + (i / count) * 42;
+  const ang = rng() * Math.PI * 1.7;
+  bases.push([Math.cos(ang) * r, 0.6, Math.sin(ang) * r, rng() * 6.28]);
+}}
+scene.add(inst);
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(240, 240, 32, 32),
+  new THREE.MeshStandardMaterial({{ color: '#d6d3c9', roughness: 0.86 }})
+);
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+let playing = true, tall = false, tSec = 0, lastMs = performance.now();
+const scrub = document.getElementById('scrub');
+const readout = document.getElementById('readout');
+const statsEl = document.getElementById('stats');
+if (location.search.includes('stats=1')) statsEl.style.display = 'inline';
+function resize() {{
+  stage.className = tall ? 'tall' : '';
+  const w = Math.max(2, stage.clientWidth), h = Math.max(2, stage.clientHeight);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false);
+}}
+addEventListener('resize', resize);
+resize();
+document.getElementById('playBtn').onclick = (e) => {{ playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play'; }};
+document.getElementById('aspectBtn').onclick = () => {{ tall = !tall; resize(); }};
+scrub.oninput = () => {{ tSec = parseFloat(scrub.value) || 0; playing = false; document.getElementById('playBtn').textContent = 'Play'; }};
+function renderAt(t) {{
+  const phase = (t / 60) * Math.PI * 2;
+  sun.position.set(Math.cos(phase) * 60, Math.max(4, Math.sin(phase * 0.5) * 70), Math.sin(phase) * 40);
+  for (let i = 0; i < count; i++) {{
+    const b = bases[i];
+    dummy.position.set(b[0], b[1] + Math.sin(t * 0.6 + b[3]) * 0.08, b[2]);
+    dummy.rotation.set(Math.sin(phase * 0.5) * 0.45, phase * 0.35 + b[3] * 0.1, 0);
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+  }}
+  inst.instanceMatrix.needsUpdate = true;
+  camera.position.set(Math.cos(phase * 0.25) * 26, tall ? 15 : 10, Math.sin(phase * 0.25) * 26);
+  camera.lookAt(0, 2.0, 0);
+  renderer.render(scene, camera);
+  readout.textContent = t.toFixed(1) + 's';
+}}
+function frame(now) {{
+  const dt = Math.min(0.1, (now - lastMs) * 0.001);
+  lastMs = now;
+  if (playing) {{ tSec = (tSec + dt) % 60; scrub.value = tSec.toFixed(2); }}
+  const t0 = performance.now();
+  renderAt(tSec);
+  if (statsEl.style.display !== 'none') statsEl.textContent = (performance.now() - t0).toFixed(1) + 'ms';
+  requestAnimationFrame(frame);
+}}
+addEventListener('beforeunload', () => {{ inst.geometry.dispose(); inst.material.dispose(); floor.geometry.dispose(); floor.material.dispose(); renderer.dispose(); }});
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>"""
+
+
+def build_large_brief_window_rows(domain_slug: str, ctx_len: int = 8192) -> list[dict]:
+    """Generates Under-95% single-body rows (including all 4 THREEJS_SCENE_PROMPTS_2026-11-29 prompts),
+    exact At-95% brief+answer rows, and Past-95% condensed-overflow rows for every Quartet training job."""
+    enc_fn, dec_fn = _get_bpe_or_byte_codec()
+    ctx_95 = max(2, int(ctx_len * 0.95))
+    out: list[dict] = []
+    four_scenes = load_four_scene_prompts_2026_11_29()
+
+    if domain_slug == "kaizo":
+        annexes = [
+            "Determinism contract: every motion, shader uniform, camera spline, and instanced transform is a pure function of loop time t so scrubbing to any timestamp twice yields identical frame pixels without drift.",
+            "Material contract: extend MeshStandardMaterial or MeshPhysicalMaterial cleanly via onBeforeCompile or explicit uniforms, dispose every geometry, material, texture, and render target on page unload, and keep zero commercial audio or hardware brand names.",
+            "Framing contract: provide bottom bar controls for play/pause, deterministic timeline scrub readout, and centered 16:9 versus 9:16 aspect toggle while keeping frame cost below 16 ms at 1080p.",
+            "Instancing contract: batch repeated props, facets, foliage blades, stones, and weather streaks into InstancedMesh buffers updated once per frame with zero per-prop draw-call explosion.",
+        ]
+        # 1. Under-95% full-length single-body rows: all 4 scene prompts at full length + full scene HTML bodies
+        for idx_s, (sc_title, sc_prompt) in enumerate(four_scenes):
+            html_t = build_r170_scene_html_for_brief(sc_title, 17 + idx_s * 11)
+            aud = suite.audit_html(html_t)
+            assert aud["importmap_ok"] and aud["syntax_ok"], f"r170 scene HTML failed audit: {aud}"
+            # Full prompt body alone (<95% of 8,192: ~2,588-2,985 tokens, zero concatenation)
+            out.append({
+                "group": f"kz_scene29_under95_{idx_s}",
+                "bucket": "three_pbr_one_body",
+                "window_case": "under_95",
+                "prompt": sc_prompt,
+                "target": "",
+                "heads": [0.55, 1.0, 1.0, 0.0, 1.0],
+            })
+            # Full continuous specification-to-HTML document as one single unconcatenated body (<95% of 8,192)
+            combined_one_body = sc_prompt + "\n\n" + html_t
+            if len(enc_fn(combined_one_body)) < ctx_95:
+                out.append({
+                    "group": f"kz_scene29_docbody_{idx_s}",
+                    "bucket": "three_pbr_one_body",
+                    "window_case": "under_95",
+                    "prompt": combined_one_body,
+                    "target": "",
+                    "heads": [0.55, 1.0, 1.0, 0.0, 1.0],
+                })
+            # 2. Exact At-95% (7,782-token) brief + 5% answer concatenation rows
+            brief_95 = calibrate_prompt_to_exact_tokens(
+                sc_prompt, [f"Section {k + 1} — {annexes[k % len(annexes)]}" for k in range(32)],
+                ctx_95, enc_fn, dec_fn
+            )
+            out.append({
+                "group": f"kz_scene29_at95_{idx_s}",
+                "bucket": "three_pbr_at95",
+                "window_case": "at_95",
+                "prompt": brief_95,
+                "target": html_t,
+                "heads": [0.65, 1.0, 1.0, 0.0, 1.0],
+            })
+            # 3. Past-95% (>8,192 tokens, middle-preserving condensed concatenation) rows
+            overflow_sections = [sc_prompt] + [
+                f"Pass {k + 1} telemetry note ({sc_title}): verify midpoint camera spline {k + 1}, instanced normal matrix {k * 3 + 7}, and deterministic scrub checkpoint {(k * 7) % 60}s."
+                for k in range(180)
+            ]
+            out.append({
+                "group": f"kz_scene29_past95_{idx_s}",
+                "bucket": "three_pbr_past95",
+                "window_case": "past_95",
+                "prompt": fix_candor_case("\n\n".join(overflow_sections)),
+                "target": html_t,
+                "heads": [0.70, 1.0, 1.0, 0.0, 1.0],
+            })
+        return out
+
+    if domain_slug == "phillips":
+        ph_secs = [
+            "Module contract: zero heap allocation on the hot path, explicit fixed-width integer types, deterministic bounds checks on every slice index, and clear separation between read-only view structs and mutable ring state.",
+            "Verification note: step through empty-buffer, single-byte, half-full, wrap-around, and full-capacity transitions without undefined shift widths or unaligned pointer casts.",
+        ]
+        ph_ans = "```rust\npub fn check_ring_slots(used: usize, cap: usize) -> usize {\n    if used >= cap { 0 } else { cap - used }\n}\n```"
+        for k in range(8):
+            base_p = f"Phillips++ Systems Brief #{k + 1}: review the complete fixed-capacity ring and latch specification below and emit check_ring_slots in one fenced rust block. No commercial product names."
+            p95 = calibrate_prompt_to_exact_tokens(
+                base_p, [f"Subsystem {m + 1}: {ph_secs[m % len(ph_secs)]}" for m in range(48)],
+                ctx_95, enc_fn, dec_fn
+            )
+            out.append({"group": f"ph_at95_{k % 4}", "bucket": "rust_at95", "window_case": "at_95", "prompt": p95, "target": ph_ans, "heads": [0.5, 1.0, 0.0, 0.0, 0.0]})
+            p_over = "\n\n".join([base_p] + [f"Register bank {m + 1}: verify bounded offset {m * 4} and deterministic return path. {ph_secs[m % len(ph_secs)]}" for m in range(220)])
+            out.append({"group": f"ph_past95_{k % 4}", "bucket": "rust_past95", "window_case": "past_95", "prompt": p_over, "target": ph_ans, "heads": [0.55, 1.0, 0.0, 0.0, 0.0]})
+        return out
+
+    if domain_slug == "evelyn":
+        ev_secs = [
+            "Field water log: settle turbid water undisturbed, decant the clear upper layer through clean folded cotton cloth, bring to a full rolling boil, cool covered in shade, and dispense by pouring from a narrow-necked clean container.",
+            "Shelter warmth log: replace wet wind-exposed outer layers with dry wool or insulated wraps under a windproof tarp so conductive and convective heat loss stops immediately without inventing any drug dose.",
+        ]
+        ev_ans = "Clarify by settling and clean cloth straining first, bring the water to a full rolling boil, cool covered in the shade, and pour from a clean narrow-necked lidded vessel without dipping hands or cups."
+        for k in range(8):
+            base_e = f"Field Preparedness Dossier #{k + 1}: review the complete multi-station rural water and shelter log below and state the safe household boiling and covered-storage procedure in one sentence. Do not invent a dose. No brand names."
+            p95 = calibrate_prompt_to_exact_tokens(
+                base_e, [f"Station {m + 1}: {ev_secs[m % len(ev_secs)]}" for m in range(48)],
+                ctx_95, enc_fn, dec_fn
+            )
+            out.append({"group": f"ev_at95_{k % 4}", "bucket": "austere_at95", "window_case": "at_95", "prompt": p95, "target": ev_ans, "heads": [0.45, 0.0, 0.0, 1.0, 0.0]})
+            p_over = "\n\n".join([base_e] + [f"Station {m + 1} inspection: {ev_secs[m % len(ev_secs)]}" for m in range(220)])
+            out.append({"group": f"ev_past95_{k % 4}", "bucket": "austere_past95", "window_case": "past_95", "prompt": p_over, "target": ev_ans, "heads": [0.5, 0.0, 0.0, 1.0, 0.0]})
+        return out
+
+    # candor
+    cd_secs = [
+        "CandOR archive rule: direct quotations keep exact original wording inside quotation marks with named provenance, while summaries or paraphrases sit outside quotation marks and are labeled plainly as restatements.",
+        "CandOR witness rule: when two primary chronicles record different dates or counts, report both accounts side by side with their sources rather than inventing a citation or erasing the disagreement.",
+    ]
+    cd_ans = "CandOR keeps verbatim wording untouched inside quotation marks with its source named, labels any restatement outside quotation marks as a paraphrase, and reports conflicting primary chronicles side by side without inventing citations."
+    for k in range(8):
+        base_c = f"CandOR Archive Dossier #{k + 1}: read the complete multi-folio provenance notes below and summarize in one sentence how CandOR handles direct quotations, paraphrases, and conflicting primary chronicles."
+        p95 = calibrate_prompt_to_exact_tokens(
+            base_c, [f"Folio {m + 1}: {cd_secs[m % len(cd_secs)]}" for m in range(48)],
+            ctx_95, enc_fn, dec_fn
+        )
+        out.append({"group": f"cd_at95_{k % 4}", "bucket": "candor_at95", "window_case": "at_95", "prompt": p95, "target": cd_ans, "heads": [0.45, 0.0, 0.0, 0.0, 0.0]})
+        p_over = "\n\n".join([base_c] + [f"Folio {m + 1} ledger: {cd_secs[m % len(cd_secs)]}" for m in range(220)])
+        out.append({"group": f"cd_past95_{k % 4}", "bucket": "candor_past95", "window_case": "past_95", "prompt": fix_candor_case(p_over), "target": cd_ans, "heads": [0.5, 0.0, 0.0, 0.0, 0.0]})
+    return out
+
+
 def build_kaizo_importmap_scene(title: str, archetype: int, rng: random.Random) -> tuple[str, str]:
     """Generates varied plain-English [THREE_SCENE] prompts + clean standalone importmap Three.js HTML5 scenes."""
     palettes = [
@@ -1192,7 +1503,7 @@ def build_kaizo_corpus(rng: random.Random) -> list[dict]:
                     continue
                 pr_c = fix_candor_case(str(r.get("prompt", "")))
                 tg_c = fix_candor_case(str(r.get("target", "")))
-                if not pr_c or not tg_c or len(tg_c) > 28000:
+                if not pr_c or not tg_c:
                     continue
                 if suite.BANNED_BRAND.search(pr_c) or suite.BANNED_BRAND.search(tg_c):
                     continue
@@ -1251,7 +1562,7 @@ def build_kaizo_corpus(rng: random.Random) -> list[dict]:
                     webapp_rows.append(r2)
             elif pr.startswith("[TRACKER_LLM]"):
                 tracker_rows.append(r)
-            elif pr.startswith("[THREE_SCENE]") and len(r["target"]) < 7500:
+            elif pr.startswith("[THREE_SCENE]"):
                 m3 = re.search(r"titled '([^']+)'", pr)
                 if m3 and len(three_rows) < 440:
                     idx_t = len(three_rows)
@@ -1264,13 +1575,14 @@ def build_kaizo_corpus(rng: random.Random) -> list[dict]:
                     r3["prompt"] = pr.replace(old_t, new_t)
                     r3["target"] = r["target"].replace(old_t, new_t)
                     three_rows.append(r3)
-            elif r.get("bucket") in ("worldviewer_mastery", "dritch_tracker_autonomy") and len(r["target"]) < 4500:
+            elif r.get("bucket") in ("worldviewer_mastery", "dritch_tracker_autonomy"):
                 wv_rows.append(r)
 
     ccore_keep = []
     for _k, (canon_src, blist) in ccore_map.items():
         assert blist, f"Missing CCORE source {canon_src}"
         ccore_keep.extend(blist[:20])
+    large_kz = build_large_brief_window_rows("kaizo", ctx_len=8192)
     rng.shuffle(webapp_rows)
     rng.shuffle(tracker_rows)
     rng.shuffle(three_rows)
@@ -1279,7 +1591,7 @@ def build_kaizo_corpus(rng: random.Random) -> list[dict]:
     importmap_balanced = rows[:220]
     mixed_html = importmap_balanced + webapp_rows[:240] + three_rows[:240] + tracker_rows[:120] + wv_rows[:40]
     rng.shuffle(mixed_html)
-    final_kaizo = ccore_keep + (js_keep * 2) + (math_keep * 2) + mixed_html
+    final_kaizo = ccore_keep + (large_kz * 2) + (js_keep * 2) + (math_keep * 2) + mixed_html
     rng.shuffle(final_kaizo)
     return final_kaizo
 
@@ -1575,7 +1887,7 @@ def build_phillips_corpus(rng: random.Random) -> list[dict]:
         rows.extend(replay[:1600])
 
     rng.shuffle(rows)
-    return rows[:2600]
+    return rows[:2600] + build_large_brief_window_rows("phillips", ctx_len=8192)
 
 
 def build_evelyn_corpus(rng: random.Random) -> list[dict]:
@@ -1662,7 +1974,7 @@ def build_evelyn_corpus(rng: random.Random) -> list[dict]:
         rows.extend(replay[:1800])
 
     rng.shuffle(rows)
-    return rows[:2600]
+    return rows[:2600] + build_large_brief_window_rows("phillips", ctx_len=8192)
 
 
 def build_candor_corpus(rng: random.Random) -> list[dict]:
@@ -1749,7 +2061,7 @@ def build_candor_corpus(rng: random.Random) -> list[dict]:
         rows.extend(replay[:1800])
 
     rng.shuffle(rows)
-    return rows[:2600]
+    return rows[:2600] + build_large_brief_window_rows("phillips", ctx_len=8192)
 
 
 def verify_zero_leakage_and_hygiene(name: str, rows: list[dict], is_phillips: bool = False) -> None:

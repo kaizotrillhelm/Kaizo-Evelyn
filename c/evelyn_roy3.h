@@ -118,6 +118,7 @@ typedef struct {
   float orig_loopx_gamma;
   int pointer_copy_enabled;
   float pointer_copy_boost;
+  int syntax_guard_enabled;
 
   EvlRoy3Table head_w;
   float *head_b;

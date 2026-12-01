@@ -210,6 +210,246 @@
     return h.D;
   }
 
+  /* The file's CTX is the training window (8,192 or 4,096 on the quartet files). The live window
+     does not use that number as its floor.
+     The floor and the ceiling are one pool for every agent and every model in use.
+     A stronger modern computer (16 GiB or more, and 8 or more logical processors when the count is known)
+     gives that pool a minimum of 256k and a maximum of LIMITS.ctx (1,048,576) when free RAM allows.
+     A weaker or older computer sizes the pool from one tenth of total system RAM.
+     One model may use the whole pool. Two or five models split the same pool.
+     perModelFull is a separate mode that gives each model its own floor and its own ceiling. */
+  var STRONG_MIN_CTX = 262144;
+  var STRONG_RAM_BYTES = 16 * 1024 * 1024 * 1024;
+  var STRONG_MIN_CPUS = 8;
+
+  function alignCtx64(n) {
+    if (n >= LIMITS.ctx) return LIMITS.ctx;
+    var a = n >> 6 << 6;
+    if (a < 256) return 256;
+    return a;
+  }
+
+  function readMachine(opts) {
+    opts = opts || {};
+    var total = (typeof opts.totalBytes === "number") ? opts.totalBytes : 0;
+    var cpus = (typeof opts.cpuCount === "number") ? opts.cpuCount : 0;
+    var synthetic = typeof opts.freeBytes === "number" && typeof opts.totalBytes !== "number" && !opts.machineClass;
+    if (!synthetic && typeof require === "function") {
+      try {
+        var osMod = require("os");
+        if (total <= 0) total = osMod.totalmem();
+        if (cpus <= 0) cpus = (osMod.cpus() || []).length;
+      } catch (eOsRead) { /* caller figures stand */ }
+    }
+    if (!synthetic && cpus <= 0 && typeof navigator !== "undefined" && navigator.hardwareConcurrency) {
+      cpus = navigator.hardwareConcurrency | 0;
+    }
+    return { totalBytes: Math.max(0, Math.floor(total)), cpuCount: Math.max(0, Math.floor(cpus)), synthetic: !!synthetic };
+  }
+
+  function isStrongModernMachine(machine) {
+    if (!machine || machine.totalBytes < STRONG_RAM_BYTES) return false;
+    if (machine.cpuCount > 0 && machine.cpuCount < STRONG_MIN_CPUS) return false;
+    return true;
+  }
+
+  function minimumLiveContext(bytesPerToken, opts) {
+    opts = opts || {};
+    var machine = readMachine(opts);
+    var bpt = Math.max(1, bytesPerToken | 0);
+    var strong = opts.machineClass === "weak" ? false : (opts.machineClass === "strong" || isStrongModernMachine(machine));
+    var modelCount = Math.max(1, (opts.modelCount || opts.models || 1) | 0);
+    if (strong) {
+      return { machineClass: "strong", minimumCtx: STRONG_MIN_CTX, maximumCtx: LIMITS.ctx, budgetBytes: 0, totalBytes: machine.totalBytes, cpuCount: machine.cpuCount, modelCount: modelCount };
+    }
+    var budget = Math.floor(machine.totalBytes / 10);
+    var toks = Math.floor(budget / bpt);
+    var ctx = alignCtx64(Math.max(0, Math.min(LIMITS.ctx, toks)));
+    return { machineClass: "weak", minimumCtx: ctx, maximumCtx: LIMITS.ctx, budgetBytes: budget, totalBytes: machine.totalBytes, cpuCount: machine.cpuCount, modelCount: modelCount };
+  }
+
+  /* Split a token budget across weights so the pieces sum to the budget.
+     Pieces are multiples of 64 when the budget is. */
+  function splitExact(total, weights) {
+    var n = weights.length;
+    var out = [];
+    var i;
+    if (n === 0) return out;
+    var sum = 0;
+    for (i = 0; i < n; i++) sum += (weights[i] > 0 ? weights[i] : 0);
+    if (!(total > 0) || !(sum > 0)) {
+      for (i = 0; i < n; i++) out.push(0);
+      return out;
+    }
+    var used = 0;
+    for (i = 0; i < n; i++) {
+      var w = weights[i] > 0 ? weights[i] : 0;
+      var piece = Math.floor((total * w) / sum);
+      piece = Math.floor(piece / 64) * 64;
+      out.push(piece);
+      used += piece;
+    }
+    var rem = total - used;
+    var order = [];
+    for (i = 0; i < n; i++) order.push(i);
+    order.sort(function (a, b) { return (weights[b] - weights[a]) || (a - b); });
+    var k = 0;
+    while (rem >= 64) {
+      out[order[k % n]] += 64;
+      rem -= 64;
+      k++;
+    }
+    if (rem > 0) out[order[0]] += rem;
+    return out;
+  }
+
+  /* The 256k floor (or one tenth of RAM) and the 1,048,576 ceiling are ONE pool for every
+     agent and every model alive at once, including sub-agents at any depth. The root agent
+     holds that pool and portions it down as the task splits. An assembler keeps a larger
+     share than each simple worker under it. The shares always add back to the pool.
+     perModelFull is the separate mode: each model gets its own 256k-or-tenth floor and its
+     own 1,048,576 ceiling. That mode is off unless asked for. */
+  function apportionAgentTree(poolMin, poolMax, node) {
+    function walk(cur, minBudget, maxBudget) {
+      var children = cur.children || [];
+      var holdsModel = !!(cur.model || (cur.models && cur.models.length));
+      cur.holdsModel = holdsModel;
+      if (!children.length) {
+        cur.minimumCtx = minBudget;
+        cur.maximumCtx = maxBudget;
+        cur.ctx = maxBudget;
+        return;
+      }
+      var weights = [];
+      if (holdsModel) weights.push(Math.max(1, children.length));
+      var c;
+      for (c = 0; c < children.length; c++) weights.push(1);
+      var mins = splitExact(minBudget, weights);
+      var maxs = splitExact(maxBudget, weights);
+      var off = 0;
+      if (holdsModel) {
+        cur.minimumCtx = mins[0];
+        cur.maximumCtx = maxs[0];
+        cur.ctx = maxs[0];
+        off = 1;
+      } else {
+        cur.minimumCtx = 0;
+        cur.maximumCtx = 0;
+        cur.ctx = 0;
+      }
+      for (c = 0; c < children.length; c++) walk(children[c], mins[off + c], maxs[off + c]);
+    }
+    walk(node, poolMin, poolMax);
+    return node;
+  }
+
+  function collectModelShares(node, acc) {
+    if (!node) return acc;
+    if (node.holdsModel) {
+      acc.push({
+        id: node.id || node.model || ("agent_" + acc.length),
+        minimumCtx: node.minimumCtx,
+        maximumCtx: node.maximumCtx,
+        ctx: node.ctx
+      });
+    }
+    var children = node.children || [];
+    var i;
+    for (i = 0; i < children.length; i++) collectModelShares(children[i], acc);
+    return acc;
+  }
+
+  function planContextPool(bytesPerToken, opts) {
+    opts = opts || {};
+    var floor = minimumLiveContext(bytesPerToken, opts);
+    var hardwareMax = (typeof opts.hardwareMaxCtx === "number") ? opts.hardwareMaxCtx : floor.maximumCtx;
+    var poolMax = Math.max(0, Math.min(LIMITS.ctx, hardwareMax));
+    var policyMin = floor.minimumCtx;
+    var poolMin = Math.min(policyMin, poolMax);
+    var perModelFull = !!opts.perModelFull;
+    var modelCount = Math.max(1, (opts.modelCount || opts.models || 1) | 0);
+    if (opts.agents) {
+      modelCount = 0;
+      (function countHeld(n) {
+        if (!n) return;
+        if (n.model || (n.models && n.models.length)) modelCount++;
+        var cs = n.children || [];
+        var i;
+        for (i = 0; i < cs.length; i++) countHeld(cs[i]);
+      })(opts.agents);
+      if (modelCount < 1) modelCount = 1;
+    }
+    var shares;
+    var agents = null;
+    if (perModelFull) {
+      var fitTokens = (typeof opts.hardwareFitTokens === "number") ? opts.hardwareFitTokens : hardwareMax;
+      var grant = Math.min(LIMITS.ctx, Math.floor(fitTokens / Math.max(1, modelCount)));
+      grant = grant >= LIMITS.ctx ? LIMITS.ctx : (Math.floor(grant / 64) * 64);
+      if (grant < 256) grant = Math.min(256, Math.max(0, Math.floor(fitTokens)));
+      var eachMax = Math.min(LIMITS.ctx, grant);
+      var eachMin = Math.min(policyMin, eachMax);
+      shares = [];
+      var s;
+      for (s = 0; s < modelCount; s++) {
+        shares.push({ id: "model_" + s, minimumCtx: eachMin, maximumCtx: eachMax, ctx: eachMax });
+      }
+      if (opts.agents) {
+        agents = opts.agents;
+        (function stamp(n) {
+          if (!n) return;
+          if (n.model || (n.models && n.models.length)) {
+            n.holdsModel = true;
+            n.minimumCtx = eachMin;
+            n.maximumCtx = eachMax;
+            n.ctx = eachMax;
+          }
+          var cs = n.children || [];
+          var i;
+          for (i = 0; i < cs.length; i++) stamp(cs[i]);
+        })(agents);
+        shares = collectModelShares(agents, []);
+      }
+    } else if (opts.agents) {
+      agents = apportionAgentTree(poolMin, poolMax, opts.agents);
+      shares = collectModelShares(agents, []);
+    } else {
+      var weights = [];
+      var w;
+      for (w = 0; w < modelCount; w++) weights.push(1);
+      var mins = splitExact(poolMin, weights);
+      var maxs = splitExact(poolMax, weights);
+      shares = [];
+      for (w = 0; w < modelCount; w++) {
+        shares.push({ id: "model_" + w, minimumCtx: mins[w], maximumCtx: maxs[w], ctx: maxs[w] });
+      }
+    }
+    var totalMin = 0;
+    var totalMax = 0;
+    var t;
+    for (t = 0; t < shares.length; t++) {
+      totalMin += shares[t].minimumCtx;
+      totalMax += shares[t].maximumCtx;
+    }
+    return {
+      mode: perModelFull ? "perModelFull" : "shared",
+      machineClass: floor.machineClass,
+      policyMinimum: policyMin,
+      poolMinimum: perModelFull ? policyMin : poolMin,
+      poolMaximum: perModelFull ? LIMITS.ctx : poolMax,
+      fitsMinimum: perModelFull ? (shares.length === 0 || shares[0].maximumCtx >= policyMin) : poolMax >= policyMin,
+      modelCount: shares.length || modelCount,
+      shares: shares,
+      agents: agents,
+      totalMinimumTokens: perModelFull ? policyMin * (shares.length || modelCount) : totalMin,
+      totalMaximumTokens: perModelFull ? LIMITS.ctx * (shares.length || modelCount) : totalMax,
+      bytesPerToken: Math.max(1, bytesPerToken | 0)
+    };
+  }
+
+  function agentContextBounds(bytesPerToken, opts) {
+    return planContextPool(bytesPerToken, opts);
+  }
+
   /* Live hardware-state probe for maximum safe ROY3 token window with an anti-freeze OS reserve:
      - Reserves 8% of total RAM clamped to [512 MiB, 2048 MiB] (smoothly 20% of free RAM >= 16 MiB
        on low-RAM/e-waste machines) so OS page tables, desktop compositor, and V8 GC never freeze.
@@ -252,6 +492,7 @@
     var usableBytes = Math.max(0, freeBytes - reserveBytes);
     var workers = Math.max(1, (opts.workers || 1) | 0);
     if (workers > 1) usableBytes = Math.floor(usableBytes / workers);
+    var modelCount = Math.max(1, (opts.modelCount || opts.models || 1) | 0);
 
     var L = Math.max(1, (spec.L || 1) | 0);
     var loops = Math.max(1, (spec.loops || spec.inferenceLoops || spec.trainLoops || 1) | 0);
@@ -264,13 +505,40 @@
     if (fitToks >= LIMITS.ctx) {
       maxCtx = LIMITS.ctx;
     } else if (fitToks <= nominal) {
-      /* Even under tight memory, preserve at least nominalCtx if usableBytes >= nominal * bytesPerTok * 0.5, else 64-aligned floor >= 16 */
+      /* Tight memory: do not fall back to the 4k/8k training window. Use what still fits. */
       maxCtx = usableBytes >= nominal * bytesPerTok ? nominal : Math.max(16, Math.min(nominal, (fitToks >> 4) << 4));
     } else {
       maxCtx = Math.min(LIMITS.ctx, (fitToks >> 6) << 6);
     }
+    var pool = null;
+    var shareMin = maxCtx;
+    var shareMax = maxCtx;
+    if (!readMachine(opts).synthetic) {
+      pool = planContextPool(bytesPerTok, {
+        totalBytes: opts.totalBytes || totalBytes,
+        cpuCount: opts.cpuCount,
+        machineClass: opts.machineClass,
+        hardwareMaxCtx: maxCtx,
+        hardwareFitTokens: fitToks,
+        modelCount: modelCount,
+        perModelFull: !!opts.perModelFull,
+        agents: opts.agents
+      });
+      var shareAt = Math.max(0, (opts.shareIndex || 0) | 0);
+      var share = pool.shares[shareAt] || pool.shares[0];
+      if (share) {
+        shareMin = share.minimumCtx;
+        shareMax = share.maximumCtx;
+        maxCtx = share.ctx;
+      }
+    }
     return {
       maxCtx: maxCtx,
+      minimumCtx: shareMin,
+      maximumCtx: shareMax,
+      pool: pool,
+      modelCount: modelCount,
+      machineClass: pool ? pool.machineClass : "",
       nominalCtx: nominal,
       bytesPerToken: bytesPerTok,
       freeBytes: freeBytes,
@@ -495,7 +763,11 @@
       this.hwContextPlan = hwPlan;
       this.CTX = opts.maxCtx
         ? Math.max(16, Math.min(LIMITS.ctx, opts.maxCtx | 0))
-        : Math.max(h.CTX, hwPlan.maxCtx);
+        : hwPlan.maxCtx;
+      this.minimumCtx = hwPlan.minimumCtx || this.CTX;
+      this.maximumCtx = hwPlan.maximumCtx || this.CTX;
+      this.machineClass = hwPlan.machineClass || "";
+      this.contextPool = hwPlan.pool || null;
     } else {
       this.CTX = h.CTX;
       this.hwContextPlan = { maxCtx: h.CTX, nominalCtx: h.CTX, reserveBytes: 0, usableBytes: 0 };
@@ -1827,16 +2099,146 @@
     };
   };
 
+  function window95Bounds(ctxLen) {
+    var c = Math.max(4, ctxLen | 0);
+    var ctx95 = Math.max(2, Math.floor(c * 0.95));
+    if (ctx95 >= c) ctx95 = c - 1;
+    return { ctx95: ctx95, rem5: Math.max(1, c - ctx95) };
+  }
+
+  function condenseOverflowTokens(overflowIds, targetLen) {
+    var cap = Math.max(1, targetLen | 0);
+    var n = overflowIds ? overflowIds.length : 0;
+    if (n === 0) return [];
+    var i;
+    if (n <= cap) {
+      var cp = new Array(n);
+      for (i = 0; i < n; i++) {
+        var cv = overflowIds[i] | 0;
+        cp[i] = cv > 1 ? cv : 32;
+      }
+      return cp;
+    }
+    var spanW = cap >= 8 ? Math.min(4, Math.max(1, Math.floor(cap / 8))) : 1;
+    var nGroups = Math.max(1, Math.floor(cap / spanW));
+    var out = [], seen = Object.create(null);
+    for (var g = 0; g < nGroups; g++) {
+      var regLo = Math.floor((g * n) / nGroups);
+      var regHi = Math.floor(((g + 1) * n) / nGroups);
+      if (regHi <= regLo) regHi = Math.min(n, regLo + 1);
+      var w = Math.min(spanW, regHi - regLo, cap - out.length);
+      if (w <= 0) break;
+      var maxStart = Math.max(regLo, regHi - w);
+      var bestPos = regLo;
+      if (g === nGroups - 1 && maxStart > regLo) {
+        bestPos = maxStart;
+      } else {
+        var stride = Math.max(1, Math.floor((maxStart - regLo) / 16));
+        var bestSc = -1;
+        for (var pos = regLo; pos <= maxStart; pos += stride) {
+          var sc = 0;
+          for (var k = 0; k < w; k++) {
+            var tk = overflowIds[pos + k] | 0;
+            sc += tk <= 32 ? 0 : (tk >= 256 ? 4 : (((tk >= 48 && tk <= 57) || (tk >= 65 && tk <= 90) || (tk >= 97 && tk <= 122) || tk === 95) ? 3 : (tk < 127 ? 2 : 1)));
+          }
+          if (!seen[overflowIds[pos]] && overflowIds[pos] > 32) sc += 2;
+          if (sc > bestSc) { bestSc = sc; bestPos = pos; }
+        }
+      }
+      seen[overflowIds[bestPos]] = 1;
+      for (var c2 = 0; c2 < w; c2++) {
+        var tv = overflowIds[bestPos + c2] | 0;
+        out.push(tv > 1 ? tv : 32);
+      }
+      if (out.length >= cap) break;
+    }
+    while (out.length < cap) {
+      var midIdx = Math.floor(n / 3) + (out.length % Math.max(1, Math.floor(n / 3)));
+      var mv = overflowIds[Math.min(n - 1, midIdx)] | 0;
+      out.push(mv > 1 ? mv : 32);
+    }
+    return out.slice(0, cap);
+  }
+
+  function preparePromptForWindow(rawIds, ctxLen, opts) {
+    opts = opts || {};
+    var b = window95Bounds(ctxLen);
+    var ctx95 = b.ctx95, rem5 = b.rem5;
+    var nRaw = rawIds ? rawIds.length : 0;
+    var clean = new Array(nRaw);
+    for (var i = 0; i < nRaw; i++) {
+      var tid = rawIds[i] | 0;
+      clean[i] = tid > 1 ? tid : 32;
+    }
+    if (nRaw < ctx95) {
+      return {
+        ids: clean,
+        windowCase: "under_95",
+        ctx95: ctx95,
+        rem5: rem5,
+        submittedTokens: nRaw,
+        uncondensedTokens: nRaw,
+        overflowTokens: 0,
+        condensedTokens: 0,
+        answerBudget: Math.max(0, (ctxLen | 0) - nRaw)
+      };
+    }
+    if (nRaw === ctx95) {
+      return {
+        ids: clean,
+        windowCase: "at_95",
+        ctx95: ctx95,
+        rem5: rem5,
+        submittedTokens: nRaw,
+        uncondensedTokens: nRaw,
+        overflowTokens: 0,
+        condensedTokens: 0,
+        answerBudget: rem5
+      };
+    }
+    var head95 = clean.slice(0, ctx95);
+    var overflow = clean.slice(ctx95);
+    var reserveGen = opts.reserveGen !== false;
+    var condBudget = reserveGen ? Math.max(1, Math.min(overflow.length, Math.max(1, Math.floor(rem5 / 2)))) : rem5;
+    var condensed = condenseOverflowTokens(overflow, condBudget);
+    var joined = head95.concat(condensed);
+    return {
+      ids: joined,
+      windowCase: "past_95",
+      ctx95: ctx95,
+      rem5: rem5,
+      submittedTokens: nRaw,
+      uncondensedTokens: ctx95,
+      overflowTokens: overflow.length,
+      condensedTokens: condensed.length,
+      answerBudget: Math.max(0, (ctxLen | 0) - joined.length)
+    };
+  }
+
   /* Reads input after the current prefix, then writes up to maxChars tokens. Returns { text, minMargin, avgMargin, steps, headsRaw, headsProb }:
      the margin of a step is the best score minus the second best (a model that is unsure has a small one); the heads are read at the end token,
      before any token is written, and headsProb is their sigmoid. The cache after the call holds the input and the output. */
-  Roy3Model.prototype.thinkWithMargin = function (input, maxChars) {
+  Roy3Model.prototype.thinkWithMargin = function (input, maxChars, opts) {
     if (!this.loaded) throw new Error("Roy3Model not loaded");
-    var toks = this._encode(input), p = this.kvPrefixLen, i;
+    opts = opts || {};
+    var rawToks = Array.isArray(input) ? input : this._encode(input), p = this.kvPrefixLen, i;
     this._passLimit = 0;   /* the prompt always runs every pass: its banks are what later tokens read */
-    var nPrompt = Math.max(0, Math.min(toks.length, (this.CTX - 2) - p));
-    if (nPrompt > 0) p = this.prefill(toks, p, nPrompt);
-    this.step(1, p++, maxChars === 0 ? "headsOnly" : true);
+    var oneBody = opts.oneBody === true;
+    var availCtx = Math.max(4, this.CTX - p - (oneBody ? 0 : 1));
+    var prep = preparePromptForWindow(rawToks, availCtx, { reserveGen: maxChars !== 0 });
+    var toks = prep.ids;
+    var nPrompt = Math.max(0, Math.min(toks.length, availCtx));
+    if (oneBody) {
+      if (nPrompt === 0) {
+        this.step(32, p++, maxChars === 0 ? "headsOnly" : true);
+      } else {
+        if (nPrompt > 1) p = this.prefill(toks, p, nPrompt - 1);
+        this.step(toks[nPrompt - 1], p++, maxChars === 0 ? "headsOnly" : true);
+      }
+    } else {
+      if (nPrompt > 0) p = this.prefill(toks, p, nPrompt);
+      this.step(1, p++, maxChars === 0 ? "headsOnly" : true);
+    }
 
     var headsRaw = [], headsProb = [];
     for (i = 0; i < this.NHEADS; i++) {
@@ -1846,7 +2248,9 @@
     }
 
     var outToks = [], minMargin = 1e9, sumMargin = 0, steps = 0;
-    var limit = Math.min(this.CTX, p + (maxChars === undefined ? 32 : maxChars));
+    var reqMax = maxChars === undefined ? 32 : maxChars;
+    var capMax = prep.windowCase === "at_95" ? Math.min(reqMax, prep.rem5) : reqMax;
+    var limit = Math.min(this.CTX, p + capMax);
     for (; p < limit; p++) {
       var best = 0, second = 1, sc = this.score;
       if (sc[1] > sc[0]) { best = 1; second = 0; }
@@ -1871,8 +2275,20 @@
       avgMargin: steps ? sumMargin / steps : 0,
       steps: steps,
       headsRaw: headsRaw,
-      headsProb: headsProb
+      headsProb: headsProb,
+      windowCase: prep.windowCase,
+      submittedTokens: prep.submittedTokens,
+      condensedTokens: prep.condensedTokens
     };
+  };
+
+  /* 2026-11-30 One-Body Continuation API: prefills input whole (<95% untouched, ==95% + 5% answer,
+     >95% condensed overflow) with zero end-token splitting the prompt body before generation. */
+  Roy3Model.prototype.continueBody = function (input, maxChars, opts) {
+    var o = {};
+    if (opts) for (var k in opts) if (Object.prototype.hasOwnProperty.call(opts, k)) o[k] = opts[k];
+    o.oneBody = true;
+    return this.thinkWithMargin(input, maxChars, o);
   };
 
   Roy3Model.prototype.think = function (input, creativity, maxChars) {
@@ -2283,9 +2699,11 @@
     }
 
     var VOCAB = this.VOCAB, ctxNow = this.CTX | 0;
-    var toks = this._encode(input), p = this.kvPrefixLen, i;
+    var rawToksB4 = Array.isArray(input) ? input : this._encode(input), p = this.kvPrefixLen, i;
+    var prepB4 = preparePromptForWindow(rawToksB4, Math.max(4, (ctxNow - 1) - p), { reserveGen: maxChars !== 0 });
+    var toks = prepB4.ids;
     this._passLimit = 0;
-    var nPrompt = Math.max(0, Math.min(toks.length, (ctxNow - 2) - p));
+    var nPrompt = Math.max(0, Math.min(toks.length, (ctxNow - 1) - p));
     if (nPrompt > 0) p = this.prefill(toks, p, nPrompt);
     this.step(1, p++, maxChars === 0 ? "headsOnly" : true);
 
@@ -3172,10 +3590,19 @@
     roy3FileBytes: roy3FileBytes,
     kvDimOf: kvDimOf,
     probeHardwareMaxCtx: probeHardwareMaxCtx,
+    minimumLiveContext: minimumLiveContext,
+    planContextPool: planContextPool,
+    apportionAgentTree: apportionAgentTree,
+    splitExact: splitExact,
+    agentContextBounds: agentContextBounds,
+    STRONG_MIN_CTX: STRONG_MIN_CTX,
     engramBytesOf: engramBytesOf,
     roy3ParamEstimate: roy3ParamEstimate,
     encodeTokens: encodeTokens,
     decodeTokens: decodeTokens,
+    window95Bounds: window95Bounds,
+    condenseOverflowTokens: condenseOverflowTokens,
+    preparePromptForWindow: preparePromptForWindow,
     Roy3Model: Roy3Model,
     StreamingTokenEmb: StreamingTokenEmb,
     TokenRingDrafter: TokenRingDrafter,

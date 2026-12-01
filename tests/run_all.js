@@ -88,6 +88,7 @@ step("JavaScript upgrade tests: visual check, skill anchors, thinking budget, ro
 step("JavaScript phase 2 tests: own training, ROY3 engine, disk shelves, cartridges", function () { return node("js/test/evelyn_phase2_tests.js"); });
 step("Typed-hole coder: Mini-LSP, Best-of-N, surgical repair, .tlora swap", function () { return node("js/test/evelyn_hole_coder_tests.js"); });
 step("Book cinema: verbatim lock, USFM/OSIS, parent math gate", function () { return node("js/test/evelyn_book_cinema_tests.js"); });
+step("Book film planner: speech, speakers, places, cuts", function () { return node("js/test/evelyn_book_film_tests.js"); });
 step("Elastic context: auto/manual planner, paged KV, YaRN", function () { return node("js/test/evelyn_elastic_ctx_tests.js"); });
 step("MemT native memory tests", function () { return node("js/test/evelyn_memt_tests.js"); });
 step("Docs stay in sync with modules and CLI commands", function () { return node("tools/check_docs_sync.js"); });

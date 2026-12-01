@@ -89,7 +89,7 @@ class SelfSpeculativeSuffixDrafter:
 
 
 class ThreeStageCpuDualGpuPipeline:
-    def __init__(self, roy3_path: str, cpu_threads: int = 12, resize_ctx: int = 8192, gpu_dtype: str = "bf16"):
+    def __init__(self, roy3_path: str, cpu_threads: int = 12, resize_ctx: int = 0, gpu_dtype: str = "bf16"):
         torch.set_num_threads(max(1, cpu_threads))
         self.cpu_threads = torch.get_num_threads()
         self.dev_cpu = torch.device("cpu")
@@ -210,7 +210,21 @@ class ThreeStageCpuDualGpuPipeline:
         self._place_layers(adapters=None)
         self.pointer_copy = {"boost": 32.0}
         self.active_tlora = None
-        self.max_ctx_ceiling = max(ctx, int(resize_ctx or ctx))
+        kv_dim = int(self.kv_heads) * int(self.HD)
+        bpt = int(self.L) * int(self.inference_loops) * (2 * kv_dim + 8) + 4 * int(self.HD) + 4
+        if int(resize_ctx or 0) > 0:
+            self.min_live_ctx = max(256, int(resize_ctx))
+            self.max_ctx_ceiling = self.min_live_ctx
+            self.CTX = self.min_live_ctx
+        else:
+            klass, floor, _ceil, _n = hyb.minimum_live_context(bpt, model_count=1)
+            self.min_live_ctx = int(floor)
+            if klass == "strong":
+                self.max_ctx_ceiling = hyb.HARD_MAX_ROY3_CTX
+                self.CTX = max(self.min_live_ctx, int(ctx))
+            else:
+                self.max_ctx_ceiling = max(256, int(floor))
+                self.CTX = self.max_ctx_ceiling
         self._rebuild_rope(self.nominal_ctx)
 
     def _gpu0_cut(self, p_idx: int) -> int:
@@ -645,7 +659,7 @@ def main():
     ap.add_argument("--tlora", default="")
     ap.add_argument("--max-tokens", type=int, default=5000)
     ap.add_argument("--draft-k", type=int, default=32)
-    ap.add_argument("--resize-ctx", type=int, default=8192)
+    ap.add_argument("--resize-ctx", type=int, default=0, help="0 = machine floor (256k on a strong computer, one tenth of RAM on a weaker one)")
     ap.add_argument("--cpu-threads", type=int, default=12)
     ap.add_argument("--gpu-dtype", default="bf16", choices=["bf16", "fp32"], help="GPU stage dtype (default: bf16 Tensor Cores)")
     ap.add_argument("--out-html", required=True)

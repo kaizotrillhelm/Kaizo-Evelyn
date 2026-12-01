@@ -209,12 +209,14 @@ class SingleModelSlot:
         with self.lock:
             eng = self.engine
             t0 = time.perf_counter()
-            max_prompt = max(16, eng.CTX - (max_tokens + 16))
-            p_ids = self.tok["encode"](prompt)[:max_prompt] + [1]
+            from roy3_hybrid_cpu_gpu import prepare_prompt_for_window_95
+            prep_p = prepare_prompt_for_window_95(self.tok["encode"](prompt), eng.CTX, max_tokens=max_tokens)
+            p_ids = prep_p["ids"]
+            eff_max_tokens = prep_p["gen_budget"]
             if draft_ids is None:
                 draft_ids = self.tok["encode"](draft_text) if draft_text else []
-            # Cap draft_ids to remaining context and max_tokens
-            rem_cap = max(0, min(max_tokens, eng.CTX - len(p_ids) - 1))
+            # Cap draft_ids to remaining context and eff_max_tokens
+            rem_cap = max(0, min(eff_max_tokens, eng.CTX - len(p_ids) - 1))
             d_ids = [int(t) for t in draft_ids[:rem_cap] if 1 < int(t) < eng.VOCAB]
             K = len(d_ids)
 
@@ -549,8 +551,10 @@ class MultiGpuRoy3Fleet:
         tok = lead.tok
         vocab_n = lead.engine.VOCAB
         min_ctx = min(s.engine.CTX for s in slots)
-        max_prompt = max(16, min_ctx - (max_tokens + 8))
-        p_ids = tok["encode"](prompt)[:max_prompt] + [1]
+        from roy3_hybrid_cpu_gpu import prepare_prompt_for_window_95
+        prep_f = prepare_prompt_for_window_95(tok["encode"](prompt), min_ctx, max_tokens=max_tokens)
+        p_ids = prep_f["ids"]
+        max_tokens = prep_f["gen_budget"]
         draft_ids = tok["encode"](cpu_draft_text) if cpu_draft_text else []
 
         # 1. Parallel prefill across all participating GPU models on their respective GPUs!
@@ -774,8 +778,10 @@ class MultiGpuRoy3Fleet:
         if same_vocab and len(slots) >= 2 and max_tokens <= 96:
             t_f0 = time.perf_counter()
             min_ctx = min(s.engine.CTX for s in slots)
-            max_prompt = max(16, min_ctx - (max_tokens + 8))
-            p_ids = tok["encode"](prompt)[:max_prompt] + [1]
+            from roy3_hybrid_cpu_gpu import prepare_prompt_for_window_95
+            prep_isl = prepare_prompt_for_window_95(tok["encode"](prompt), min_ctx, max_tokens=max_tokens)
+            p_ids = prep_isl["ids"]
+            max_tokens = prep_isl["gen_budget"]
             draft_ids = tok["encode"](cpu_draft_text) if cpu_draft_text else []
 
             def prefill_slot(s: SingleModelSlot):

@@ -27,12 +27,14 @@ var Turbo = require(path.join(ROOT, "js", "evelyn_turbo.js"));
 var Sub = require(path.join(ROOT, "js", "evelyn_subword.js"));
 var Metal = require(path.join(ROOT, "js", "evelyn_metal_bridge.js"));
 var Bridge = require(path.join(ROOT, "js", "evelyn_tracker_synth_bridge.js"));
+var SyntaxGuard = require(path.join(ROOT, "js", "kaizo_code_syntax_guard.js"));
 
 var BANNED_BRAND_RE = /\b(Roland|SH-?101|TB-?303|TR-?808|TR-?909|Juno|Jupiter|Moog|Minimoog|Oberheim|Prophet|Sequential|Korg|Kaoss|Yamaha|DX7|Dirtywave|Mutable\s+Instruments|Braids|Plaits|Serum|Massive|Omnisphere|FabFilter|Valhalla|iZotope|Ozone|Soundtoys)\b/i;
 
 function resolveTokenizerInfo(tokPath, modelVocab) {
   var candidates = [
     tokPath,
+    path.join(ROOT, "models", "kaizo_clean_code_8k", "kaizo_code_vocab8192.json"),
     path.join(ROOT, "models", "quartet_3loop_8k", "quartet_vocab8192_bpe.json"),
     path.join(ROOT, "models", "quartet_8k_bpe", "quartet_vocab8192_bpe.json"),
     path.join(ROOT, "models", "evelyn_vocab3269.json"),
@@ -63,7 +65,8 @@ function generateGreedyTimed(model, tok, promptStr, maxTokens, metalCtx) {
       binaryPath: metalCtx.exe,
       vocabPath: metalCtx.vocabPath || "",
       loraPath: metalCtx.loraPath || "",
-      exactF32: true
+      exactF32: true,
+      syntaxGuard: true
     });
     var tMEnd = nowMs();
     if (mRes && typeof mRes.text === "string") {
@@ -102,8 +105,14 @@ function generateGreedyTimed(model, tok, promptStr, maxTokens, metalCtx) {
   }
   var tPrefill = nowMs();
   var outIds = [];
+  var genTrack = "";
+  var guardMode = SyntaxGuard ? SyntaxGuard.inferPromptMode(promptStr) : "free";
+  var guardMasks = (SyntaxGuard && tok && guardMode !== "free") ? SyntaxGuard.buildVocabMasks(tok.vocab) : null;
   for (var s = 0; s < maxTokens && pos < model.CTX; s++) {
     var logits = model.score;
+    if (SyntaxGuard && tok && guardMode !== "free") {
+      SyntaxGuard.applySyntaxGuardLogits(logits, tok.vocab, guardMasks, guardMode, genTrack, s);
+    }
     var bestId = 2, bestVal = -1e30;
     for (var v = 1; v < logits.length; v++) {
       var val = logits[v];
@@ -111,6 +120,8 @@ function generateGreedyTimed(model, tok, promptStr, maxTokens, metalCtx) {
     }
     if (bestId === 1) break;
     outIds.push(bestId);
+    if (tok && bestId > 1 && bestId < tok.vocab.length) genTrack += tok.vocab[bestId];
+    if (SyntaxGuard && guardMode !== "free" && SyntaxGuard.shouldStopAfterCompleteArtifact(guardMode, genTrack)) break;
     model.step(bestId, pos++, true);
   }
   var text = tok ? tok.decode(outIds) : Buffer.from(outIds).toString("utf8");

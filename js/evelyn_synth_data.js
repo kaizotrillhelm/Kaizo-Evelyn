@@ -923,7 +923,7 @@
       } catch (eJm) { /* fall through */ }
     }
 
-    /* Case C: Socratic Multi-Audience Adaptation & Grounded Fact Synthesis from seed row */
+    /* Case C: Socratic Multi-Audience Adaptation & Grounded Fact Synthesis from seed row (keeps full body whole, zero short char cuts) */
     var modeIdx = rng.int(0, 3);
     if (modeIdx === 0) {
       /* Audience-specific Socratic distillation */
@@ -931,7 +931,7 @@
       var audHeads = aud === "kids" ? [0.25, 0.0, 1.0, 0.2, 0.0]
         : (aud === "teens" ? [0.35, 0.0, 0.1, 1.0, 0.3] : [0.45, 0.0, 0.0, 0.2, 1.0]);
       var audPrompt = "[SOCRATIC_" + aud.toUpperCase() + "] Grounded strictly in the seed reference (" +
-        p.slice(0, 110).replace(/\s+/g, " ") + "), give the verified answer for " + aud + " preserving every exact number:";
+        p.replace(/\s+/g, " ") + "), give the verified answer for " + aud + " preserving every exact number:";
       return {
         prompt: audPrompt,
         target: t,
@@ -944,8 +944,8 @@
       var partner = rng.pick(profile.records);
       if (partner && partner.target !== t) {
         var pHop = "[MULTI_HOP] Combine and state both verified references concisely:\n(1) " +
-          p.slice(0, 96).replace(/\s+/g, " ") + "\n(2) " + partner.prompt.slice(0, 96).replace(/\s+/g, " ");
-        var tHop = "(1) " + t.slice(0, 220).trim() + "\n(2) " + partner.target.slice(0, 220).trim();
+          p.replace(/\s+/g, " ") + "\n(2) " + partner.prompt.replace(/\s+/g, " ");
+        var tHop = "(1) " + t.trim() + "\n(2) " + partner.target.trim();
         return {
           prompt: pHop,
           target: tHop,
@@ -969,10 +969,10 @@
       }
     }
 
-    /* Case D: Effort & Audience Router Telemetry Pair (RT:) */
+    /* Case D: Effort & Audience Router Telemetry Pair (RT:) — full prompt body kept whole */
     var isComplex = t.length > 180 || /function|THREE|<!DOCTYPE/i.test(t);
     return {
-      prompt: "RT:" + p.slice(0, 90).replace(/\s+/g, " "),
+      prompt: "RT:" + p.replace(/\s+/g, " "),
       target: (isComplex ? "HIGH" : "LOW") + "|ADULTS|" + (seedRow.feature || "CUSTOM").toUpperCase(),
       heads: [isComplex ? 0.75 : 0.22, /three|html/i.test(t) ? 1.0 : 0.0, 0.1, 0.5, 1.0],
       feature: seedRow.feature || "seed_custom",
@@ -1578,7 +1578,7 @@
       if (stat.size <= 0) return { rows: [], sourceStatus: "ccore_empty" };
       var fd = fs.openSync(found, "r");
       var rows = [], probes = Math.max(48, maxRows * 4), stride = Math.max(1, Math.floor(stat.size / probes));
-      var buf = Buffer.alloc(65536);
+      var buf = Buffer.alloc(262144);
       for (var p = 0; p < probes && rows.length < maxRows; p++) {
         var pos = p * stride;
         var bytesRead = fs.readSync(fd, buf, 0, buf.length, pos);
@@ -1592,8 +1592,12 @@
         if (!line || line.charAt(0) !== "{") continue;
         try {
           var obj = JSON.parse(line);
-          var pr = sanitizeCanon("[THREE_SCENE] Build an interactive Three.js 3D WebGL scene (" + (obj.title || "3D Scene").slice(0, 64) + "): " + String(obj.prompt || "").slice(0, 140));
-          var tg = sanitizeCanon(String(obj.target || "").slice(0, 2200));
+          var rawPrompt = String(obj.prompt || "").trim();
+          var rawTitle = obj.title ? String(obj.title).trim() : "";
+          var hasLeadTag = /^\[[A-Z0-9_]+\]/.test(rawPrompt);
+          var bodyText = rawTitle && rawPrompt.indexOf(rawTitle) < 0 ? (rawTitle + ": " + rawPrompt) : rawPrompt;
+          var pr = sanitizeCanon(hasLeadTag ? bodyText : ("[THREE_SCENE] " + bodyText));
+          var tg = sanitizeCanon(String(obj.target || ""));
           if (tg.length >= 160 && isContaminationFree(pr, tg).ok) {
             rows.push({ prompt: pr, target: tg, source: obj.source || "ccore/ThreeJS" });
           }

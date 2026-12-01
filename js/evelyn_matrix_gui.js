@@ -16,6 +16,11 @@
   }
 
   var Elastic = soft("./evelyn_elastic_ctx.js", "EvelynElasticCtx");
+  var Roy3 = soft("./evelyn_roy3.js", "EvelynRoy3");
+  var KaizoSub = soft("./kaizo_trillhelm_subagents.js", "KaizoTrillhelmSubagents");
+  var KaizoNd = soft("./kaizo_trillhelm_nd_matrix.js", "KaizoTrillhelmNdMatrix");
+
+  var DIRECTOR_NAME = "Kaizo Trillhelm";
 
   var MIN_CTX = (Elastic && Elastic.MIN_CTX) ? Elastic.MIN_CTX : 256;
   var HARD_MAX_CTX = (Elastic && Elastic.HARD_MAX_CTX) ? Elastic.HARD_MAX_CTX : 1048576;
@@ -277,7 +282,9 @@
     var cpuModelsActive = Math.max(1, countModelsOnDevice(pins, "cpu") * (modeObj.id === "massive_evelyn" ? cpuWorkers : 1));
     var cpuWeightBytes = Math.round(cpuModelsActive * tierSpec.weightMiB * MB);
     var ramUsableForKv = Math.max(16 * MB, (ramFreeMB * MB) - ramReserveBytes - cpuWeightBytes);
-    var cpuMaxHotCtx = alignCtx64(Math.floor(ramUsableForKv / Math.max(1, bptCpu * cpuModelsActive)));
+    /* Context is per model. One, two, or five models keep the same window: the count sizes weight
+       memory, and it does not divide the token minimum or the 1,048,576 ceiling. */
+    var cpuMaxHotCtx = alignCtx64(Math.floor(ramUsableForKv / Math.max(1, bptCpu)));
 
     /* Per-GPU VRAM headroom (GPU 0, GPU 1, ...) */
     var gpusIn = opts.gpus || [];
@@ -297,7 +304,7 @@
       var modelsForCalc = Math.max(1, nModelsOnThisGpu);
       var vUsableBytes = Math.max(0, vFreeBytes - vReserveBytes - (modelsForCalc * weightPerModelBytes));
       var gMaxCtx = vUsableBytes > 0
-        ? alignCtx64(Math.floor(vUsableBytes / Math.max(1, bptGpu * modelsForCalc)))
+        ? alignCtx64(Math.floor(vUsableBytes / Math.max(1, bptGpu)))
         : MIN_CTX;
 
       if (nModelsOnThisGpu > 0) {
@@ -338,6 +345,19 @@
       }
     }
     selectedCtx = Math.max(MIN_CTX, Math.min(HARD_MAX_CTX, selectedCtx));
+    var modelsInUse = Math.max(1, countModelsOnDevice(pins, "cpu") + countModelsOnDevice(pins, "gpu0") + countModelsOnDevice(pins, "gpu1"));
+    var contextPool = null;
+    if (parsed.mode === "auto" && Roy3 && Roy3.planContextPool) {
+      contextPool = Roy3.planContextPool(bptCpu, {
+        totalBytes: ramTotalMB * MB,
+        cpuCount: Number(opts.cpuCount) || 0,
+        modelCount: modelsInUse,
+        hardwareMaxCtx: effectiveMaxHotCtx,
+        perModelFull: !!opts.perModelFull
+      });
+      var share0 = contextPool.shares && contextPool.shares[0];
+      if (share0) selectedCtx = Math.max(MIN_CTX, Math.min(HARD_MAX_CTX, share0.ctx));
+    }
 
     var spillActive = selectedCtx > effectiveMaxHotCtx;
     var activeBpt = usesAnyGpu ? Math.max(bptCpu, bptGpu) : bptCpu;
@@ -367,6 +387,12 @@
       maxSelectableCtx: allowSpill ? HARD_MAX_CTX : effectiveMaxHotCtx,
       requestedMode: parsed.mode,
       selectedCtx: selectedCtx,
+      contextMode: contextPool ? contextPool.mode : "shared",
+      modelsInUse: modelsInUse,
+      poolMinimum: contextPool ? contextPool.poolMinimum : selectedCtx,
+      poolMaximum: contextPool ? contextPool.poolMaximum : selectedCtx,
+      perModelMinimumCtx: contextPool && contextPool.shares[0] ? contextPool.shares[0].minimumCtx : selectedCtx,
+      perModelMaximumCtx: contextPool && contextPool.shares[0] ? contextPool.shares[0].maximumCtx : selectedCtx,
       sliderValue: ctxToSliderValue(selectedCtx),
       fitsInHotMemory: !spillActive,
       spillActive: spillActive,
@@ -650,11 +676,15 @@
   };
 
   var API = {
+    DIRECTOR_NAME: DIRECTOR_NAME,
     MIN_CTX: MIN_CTX,
     HARD_MAX_CTX: HARD_MAX_CTX,
     SLIDER_MAX: SLIDER_MAX,
     MATRIX_MODES: MATRIX_MODES,
     MODEL_TIERS: MODEL_TIERS,
+    PANTHEON_MODEL_MATRIX: KaizoSub ? KaizoSub.PANTHEON_MODEL_MATRIX : [],
+    ND_MATRIX_DIMENSIONS: KaizoNd ? KaizoNd.MATRIX_DIMENSIONS : [],
+    UNIFIED_FACTORY_PRESETS: KaizoNd ? KaizoNd.FACTORY_PRESETS : [],
     getMatrixMode: getMatrixMode,
     clonePins: clonePins,
     ctxToSliderValue: ctxToSliderValue,

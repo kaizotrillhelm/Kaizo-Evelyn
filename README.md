@@ -31,7 +31,7 @@ Weights available on HuggingFace soon!
    Evelyn is one of four specialized personas/engines in the Sovereign architecture:
    - **Evelyn:** Humanitarian knowledge, austere medicine, water/agriculture/energy, salvage sensors, accessibility, and disaster-resilient offline aid.
    - **Kaizo:** JavaScript 3D scenes, movies/games, photorealism, procedural art, tool calling, and hit songwriting/music production ([`kaizo_suite/`](kaizo_suite/)).
-   - **CandOR:** General knowledge encyclopedia, verbatim scripture/reference (`js/evelyn_book_cinema.js`), and conscience/open-source castle defense.
+   - **CandOR:** General knowledge encyclopedia, verbatim scripture/reference (`js/evelyn_book_cinema.js`), the book film planner that reads a Bible chapter into scenes with speakers, places and actions (`js/evelyn_book_film.js`, its tables `js/evelyn_book_film_data.js`, design in `../BookFilm_2026-11-30/README.md`), and conscience/open-source castle defense.
    - **Phillips++:** Low-level polyglot systems programming (raw hex opcodes/WASM, Assembly, C, C++, Rust, and JavaScript).
 
 4. **Interactive Learning, Studios & *The Caldarium***

@@ -58,6 +58,8 @@
   var Perms     = soft("./evelyn_permutations.js", "EvelynPermutations");
   var DurableH  = soft("./evelyn_durable_agent_harness.js", "EvelynDurableAgentHarness");
   var VideoGame = soft("./evelyn_video_to_game.js", "EvelynVideoToGame");
+  var KaizoSub  = soft("./kaizo_trillhelm_subagents.js", "KaizoTrillhelmSubagents");
+  var KaizoNd   = soft("./kaizo_trillhelm_nd_matrix.js", "KaizoTrillhelmNdMatrix");
 
   var FENCE = String.fromCharCode(96, 96, 96);
 
@@ -96,10 +98,17 @@
     }
     if (!buf) return null;
     var m = new Roy3.Roy3Model({ tokenizer: tok });
-    m.loadFromArrayBuffer(buf, { tokenizer: tok, streamEmb: !!spec.streamEmb, maxCtx: spec.maxCtx || 0 });
-    if (m.useRoPE && m.nominalCtx && m.CTX > m.nominalCtx && !spec.maxCtx) {
-      try { m.resizeContext(m.nominalCtx); } catch (_eInitCtx) {}
-    }
+    m.loadFromArrayBuffer(buf, {
+      tokenizer: tok,
+      streamEmb: !!spec.streamEmb,
+      maxCtx: spec.maxCtx || 0,
+      modelCount: spec.modelCount || spec.models || 1,
+      shareIndex: spec.shareIndex || 0,
+      perModelFull: !!spec.perModelFull,
+      agents: spec.agents
+    });
+    /* The live window is this model's share of the agent pool. One model may use the whole
+       pool. Several models split it. perModelFull gives each model its own pool. */
     if (spec.tloraBuffer) {
       m.attachLora(toArrayBuffer(spec.tloraBuffer));
     } else if (spec.tloraPath && fs && fs.existsSync(spec.tloraPath)) {
@@ -221,6 +230,76 @@
     return { expectedKind: "any", minTokens: 0, preferredRole: "", tloraHint: "" };
   }
 
+  function condenseOverflowIdsAgent(overflowIds, targetLen) {
+    var clean = [], idx;
+    for (idx = 0; idx < overflowIds.length; idx++) {
+      var v = overflowIds[idx] | 0;
+      clean.push(v > 1 ? v : 32);
+    }
+    var cap = Math.max(1, targetLen | 0);
+    var n = clean.length;
+    if (n === 0) return [];
+    if (n <= cap) return clean.slice(0, cap);
+    var spanW = cap >= 8 ? Math.min(4, Math.max(1, Math.floor(cap / 8))) : 1;
+    var nGroups = Math.max(1, Math.floor(cap / spanW));
+    var out = [], seen = Object.create(null);
+    for (var g = 0; g < nGroups; g++) {
+      var regLo = Math.floor((g * n) / nGroups);
+      var regHi = Math.floor(((g + 1) * n) / nGroups);
+      if (regHi <= regLo) regHi = Math.min(n, regLo + 1);
+      var w = Math.min(spanW, regHi - regLo, cap - out.length);
+      if (w <= 0) break;
+      var maxStart = Math.max(regLo, regHi - w);
+      var bestPos = regLo;
+      if (g === nGroups - 1 && maxStart > regLo) {
+        bestPos = maxStart;
+      } else {
+        var stride = Math.max(1, Math.floor((maxStart - regLo) / 16));
+        var bestSc = -1;
+        for (var pos = regLo; pos <= maxStart; pos += stride) {
+          var sc = 0;
+          for (var k = 0; k < w; k++) {
+            var tk = clean[pos + k];
+            sc += tk <= 32 ? 0 : (tk >= 256 ? 4 : (((tk >= 48 && tk <= 57) || (tk >= 65 && tk <= 90) || (tk >= 97 && tk <= 122) || tk === 95) ? 3 : (tk < 127 ? 2 : 1)));
+          }
+          if (!seen[clean[pos]] && clean[pos] > 32) sc += 2;
+          if (sc > bestSc) { bestSc = sc; bestPos = pos; }
+        }
+      }
+      seen[clean[bestPos]] = 1;
+      for (var c = 0; c < w; c++) out.push(clean[bestPos + c]);
+      if (out.length >= cap) break;
+    }
+    while (out.length < cap) {
+      var midIdx = Math.floor(n / 3) + (out.length % Math.max(1, Math.floor(n / 3)));
+      out.push(clean[Math.min(n - 1, midIdx)]);
+    }
+    return out.slice(0, cap);
+  }
+
+  function preparePromptIds95Agent(rawIds, windowCtx) {
+    var ctx = Math.max(8, windowCtx | 0);
+    var ctx95 = Math.max(2, Math.floor(ctx * 0.95));
+    if (ctx95 >= ctx) ctx95 = ctx - 1;
+    var rem5 = Math.max(1, ctx - ctx95);
+    var clean = [];
+    for (var i = 0; i < (rawIds || []).length; i++) {
+      var t = rawIds[i] | 0;
+      if (t > 1) clean.push(t);
+    }
+    if (clean.length < ctx95) {
+      return { ids: clean, windowCase: "under_95", ctx95: ctx95, rem5: rem5 };
+    }
+    if (clean.length === ctx95) {
+      return { ids: clean, windowCase: "at_95", ctx95: ctx95, rem5: rem5 };
+    }
+    var head95 = clean.slice(0, ctx95);
+    var overflow = clean.slice(ctx95);
+    var condBudget = Math.max(1, Math.min(overflow.length, Math.max(1, Math.floor(rem5 / 2))));
+    var condensed = condenseOverflowIdsAgent(overflow, condBudget);
+    return { ids: head95.concat(condensed), windowCase: "past_95", ctx95: ctx95, rem5: rem5 };
+  }
+
   function adaptQueryForQuartetRoy3(query, modelVocabSize, opts) {
     opts = opts || {};
     var q = String(query || "").replace(/^\s+|\s+$/g, "");
@@ -228,7 +307,7 @@
       return { prompt: q, adapted: false, expectedKind: "any", minTokens: 0, preferredRole: "", tloraHint: "" };
     }
 
-    /* Already has an explicit [TAG] training header */
+    /* Already has an explicit [TAG] header on the body — keep the entire body untouched */
     if (/^\[[A-Z0-9_]+\]/.test(q)) {
       var tagged = classifyExpectedKindFromTag(q);
       return {
@@ -246,50 +325,26 @@
       return { prompt: q, adapted: false, expectedKind: "any", minTokens: 0, preferredRole: "", tloraHint: "" };
     }
 
-    /* 1. Three.js buildScene / Cinema / Lighting / PBR function requests */
-    if (/\bbuildScene\b/i.test(q) || (/\b(cinema|chiaroscuro|kelvin|lighting\s+setup|pbr\s+coastal|clearcoat)\b/i.test(q) && !/\b(html|webpage|website|page|file)\b/i.test(q))) {
-      var isPbr = /\b(pbr|clearcoat|photoreal)/i.test(q);
+    /* 2026-11-30 Large-Briefs-One-Body Rule (HARD):
+       Keep the user's full text intact. Add [THREE_SCENE] or [WEB_APP] onto that SAME body only
+       when the text has no tag. Never substitute Gyro-Core, Audio-Prism Plaza, or a canned headline. */
+    if (/\b(three\.?js|webgl|3d\s+scene|3d\s+cube|rotating\s+cube|buildScene)\b/i.test(q) ||
+        (/\b(cinema|chiaroscuro|kelvin|lighting\s+setup|pbr\s+coastal|clearcoat|instancedmesh|heliostat)\b/i.test(q) && !/\b(dashboard\s*ui|landing\s*page)\b/i.test(q))) {
+      var isFnOnly = /\bbuildScene\b/i.test(q) && !/\b(html|webpage|website|page|file)\b/i.test(q);
       return {
-        prompt: isPbr
-          ? "[KAIZO_PBR] Write deterministic headless buildScene(THREE) for a photorealistic PBR coastal island overlook with clearcoat hero mesh and 0.85 rad/s orbit:"
-          : "[CINEMA] Build dual 16:9 and 9:16 graphic ink chiaroscuro buildScene(THREE) at 3200K lighting with smoothstep camera/subject choreography:",
+        prompt: "[THREE_SCENE] " + q,
         adapted: true,
-        expectedKind: "build_scene",
-        minTokens: 380,
+        expectedKind: isFnOnly ? "build_scene" : "html_three",
+        minTokens: isFnOnly ? 380 : 1650,
         preferredRole: "kaizo",
         tloraHint: ""
       };
     }
 
-    /* 2. Standalone Three.js / WebGL 3D HTML page or 3D scene requests */
-    if (/\b(three\.?js|webgl|3d\s+scene|3d\s+cube|rotating\s+cube)\b/i.test(q)) {
-      var quoted3d = /["']([^"'\r\n]{3,80})["']/.exec(q);
-      var title3d = quoted3d ? quoted3d[1].replace(/'/g, "") : toHeadlineCase(q, "Three.js 3D Cube");
-      if (title3d.length < 6) title3d += " Scene";
-      var useSpire = /\b(spire|skyline|wave\s+floor|prism)\b/i.test(q);
-      return {
-        prompt: useSpire
-          ? "[THREE_SCENE] Build a standalone interactive Three.js 3D WebGL scene titled 'Neo Kaizostria Audio-Prism Plaza' with procedural spire skyline, animated harmonic wave floor, floating octahedron prism, drag-orbit camera, and palette switcher HUD:"
-          : "[THREE_SCENE] Build a standalone interactive Three.js 3D WebGL scene titled 'World-Ship Atlantis Gyro-Core' with counter-rotating torus rings, orbiting pylons, procedural starfield, pointer-drag orbit camera, and wireframe HUD:",
-        adapted: true,
-        requestedTitle: title3d,
-        expectedKind: "html_three",
-        minTokens: 1650,
-        preferredRole: "kaizo",
-        tloraHint: ""
-      };
-    }
-
-    /* 3. HTML / HTML5 / Webpage / Website / Dashboard UI requests */
     if (/\b(html5?|webpage|web\s*page|website|web\s*app|landing\s*page|dashboard\s*ui)\b/i.test(q)) {
-      var quotedWeb = /["']([^"'\r\n]{3,80})["']/.exec(q);
-      var headline = quotedWeb
-        ? quotedWeb[1].replace(/"/g, "")
-        : (/hello\s*world/i.test(q) ? "Hello World" : toHeadlineCase(q, "Hello World Studio"));
       return {
-        prompt: '[WEB_APP] Build a multi-panel interactive HTML5 website with headline "Evelyn\'s Echoes Eliminate Electronic Waste" featuring KPI cards, tab switching, live cutoff/BPM sliders, module filter, and animated canvas waveform:',
+        prompt: "[WEB_APP] " + q,
         adapted: true,
-        requestedTitle: headline,
         expectedKind: "html",
         minTokens: 1550,
         preferredRole: "kaizo",
@@ -297,113 +352,37 @@
       };
     }
 
-    /* 4. Phillips++ Systems & Machine-Level Code (ASM, Raw Hex, Rust, C++, C, WASM) */
+    /* Non-scene / non-webapp requests keep the user's exact text untouched (zero canned replacement)
+       while still providing routing metadata for specialist selection and verification. */
     if (/\b(opcode|machine\s*code|raw\s*hex|bswap)\b/i.test(q)) {
-      return {
-        prompt: "[MACHINE_HEX] Emit raw machine-code hex bytes for uint64_t bswap_u64(uint64_t x) endian byte-swap, with instruction breakdown:",
-        adapted: true,
-        expectedKind: "json",
-        minTokens: 220,
-        preferredRole: "phillips_pp",
-        tloraHint: ""
-      };
+      return { prompt: q, adapted: false, expectedKind: "json", minTokens: 220, preferredRole: "phillips_pp", tloraHint: "" };
     }
     if (/\b(avx2|sse2|nasm|x86_64|x86\s+asm|assembly|simd\s+dot)\b/i.test(q)) {
-      var isDot = /\b(dot|avx2|fma|int16)\b/i.test(q);
-      return {
-        prompt: isDot
-          ? "[ASM_X86_64] Write a clean NASM x86_64 SIMD assembly routine dot_i16_avx2(const int16_t* a, const int16_t* b, size_t blocks16) accumulating paired int32 products via vpmaddwd:"
-          : "[ASM_X86_64] Write a clean NASM x86_64 SIMD assembly routine relu2_f32_sse2(float* buf, size_t blocks4) computing max(0, x)^2 in-place with zero branches:",
-        adapted: true,
-        expectedKind: "asm",
-        minTokens: 520,
-        preferredRole: "phillips_pp",
-        tloraHint: ""
-      };
+      return { prompt: q, adapted: false, expectedKind: "asm", minTokens: 520, preferredRole: "phillips_pp", tloraHint: "" };
     }
-    if (/\b(rust|no_std)\b/i.test(q) && !/\bfn\s+\w+/.test(q)) {
-      return {
-        prompt: "[CODE_RUST] Write a panic-free #[no_std] Rust CRC32-IEEE calculator crc32_ieee(data: &[u8]) -> u32:",
-        adapted: true,
-        expectedKind: "rust",
-        minTokens: 220,
-        preferredRole: "phillips_pp",
-        tloraHint: ""
-      };
+    if (/\b(rust|no_std)\b/i.test(q)) {
+      return { prompt: q, adapted: false, expectedKind: "rust", minTokens: 220, preferredRole: "phillips_pp", tloraHint: "" };
     }
     if (/\b(c\+\+|cpp|constexpr|ringbuf)\b/i.test(q)) {
-      return {
-        prompt: "[CODE_CPP] Write a zero-allocation C++20 constexpr-friendly power-of-two RingBuf<T, N> with noexcept push and pop:",
-        adapted: true,
-        expectedKind: "cpp",
-        minTokens: 260,
-        preferredRole: "phillips_pp",
-        tloraHint: ""
-      };
+      return { prompt: q, adapted: false, expectedKind: "cpp", minTokens: 260, preferredRole: "phillips_pp", tloraHint: "" };
     }
     if (/\b(c99|c11|xorshift32)\b/i.test(q)) {
-      return {
-        prompt: "[CODE_C] Write a branchless C99 32-bit xorshift PRNG function xorshift32(uint32_t* state):",
-        adapted: true,
-        expectedKind: "c",
-        minTokens: 180,
-        preferredRole: "phillips_pp",
-        tloraHint: ""
-      };
+      return { prompt: q, adapted: false, expectedKind: "c", minTokens: 180, preferredRole: "phillips_pp", tloraHint: "" };
     }
     if (/\b(wasm|webassembly)\b/i.test(q)) {
-      return {
-        prompt: "[WASM_HEX_JS] Write a pure JavaScript function makeWasm_and() returning a valid Uint8Array WebAssembly binary module exporting and(a, b) -> i32:",
-        adapted: true,
-        expectedKind: "code_js",
-        minTokens: 220,
-        preferredRole: "phillips_pp",
-        tloraHint: ""
-      };
+      return { prompt: q, adapted: false, expectedKind: "code_js", minTokens: 220, preferredRole: "phillips_pp", tloraHint: "" };
     }
-
-    /* 5. Kaizo Songwriting / Pop-ifier / Tracker Synth */
     if (/\b(popify|chart-?pop|klf|caren)\b/i.test(q)) {
-      return {
-        prompt: '[POP_HIT] Apply rigid Chart-Pop rules (KLF Golden Rules + Mike Caren\'s 9 Rules) to transform 185 BPM Atmospheric Black Metal (185 BPM) into a catchy Number-One Pop hit titled "Love Me At Zero Gravity":',
-        adapted: true,
-        expectedKind: "prose",
-        minTokens: 420,
-        preferredRole: "kaizo",
-        tloraHint: ""
-      };
+      return { prompt: q, adapted: false, expectedKind: "prose", minTokens: 420, preferredRole: "kaizo", tloraHint: "" };
     }
     if (/\b(tracker|polysynth|vocoder|xy\s*pad|dritchlyssa)\b/i.test(q) && /\b(program|sweep|patch|track)\b/i.test(q)) {
-      return {
-        prompt: "[TRACKER_LLM] Program Evelyn Soul-Bond Polysynth on Track 4 with Sally High Ping-Pong Delay.",
-        adapted: true,
-        expectedKind: "json",
-        minTokens: 120,
-        preferredRole: "kaizo",
-        tloraHint: ""
-      };
+      return { prompt: q, adapted: false, expectedKind: "json", minTokens: 120, preferredRole: "kaizo", tloraHint: "" };
     }
-
-    /* 6. Evelyn Parkland Burn Triage & CandOR Encyclopedia Grounding */
-    if (/\bparkland\b/i.test(q) && !/\b\d+\s*kg\b/i.test(q)) {
-      return {
-        prompt: "Compute Phase-1 ATLS Parkland burn resuscitation for a 80 kg patient with 30% TBSA burns arriving 2 hours post-burn (0 mL infused).",
-        adapted: true,
-        expectedKind: "prose",
-        minTokens: 160,
-        preferredRole: "evelyn",
-        tloraHint: ""
-      };
+    if (/\bparkland\b/i.test(q)) {
+      return { prompt: q, adapted: false, expectedKind: "prose", minTokens: 160, preferredRole: "evelyn", tloraHint: "" };
     }
     if (/\bcandor\b/i.test(q) && /\b(encyclopedia|verbatim|grounding|hallucination|castle)\b/i.test(q)) {
-      return {
-        prompt: "How do verifyNumbersAgainstHits and CRC32 .eshf shelves prevent encyclopedia hallucinations?",
-        adapted: true,
-        expectedKind: "prose",
-        minTokens: 180,
-        preferredRole: "candor",
-        tloraHint: ""
-      };
+      return { prompt: q, adapted: false, expectedKind: "prose", minTokens: 180, preferredRole: "candor", tloraHint: "" };
     }
 
     return { prompt: q, adapted: false, expectedKind: "any", minTokens: 0, preferredRole: "", tloraHint: "" };
@@ -908,7 +887,8 @@
       var vocabN = lead.VOCAB;
       var minCtx = lead.CTX;
       for (i = 1; i < models.length; i++) if (models[i].model.CTX < minCtx) minCtx = models[i].model.CTX;
-      var pToks = lead._encode(prompt).slice(0, Math.max(8, minCtx - maxTokens - 4));
+      var prep95 = preparePromptIds95Agent(lead._encode(prompt), minCtx);
+      var pToks = prep95.ids;
       var dToks = cpuDraft ? lead._encode(cpuDraft) : [];
       var posVec = [];
       for (i = 0; i < models.length; i++) {
@@ -1044,6 +1024,7 @@
      ========================================================================= */
   function EvelynMultiDeviceAgent(opts) {
     opts = opts || {};
+    this.directorName = opts.directorName || "Kaizo Trillhelm";
     this.evelynModelPath = opts.evelynModelPath || "";
     this.evelynVocabPath = opts.evelynVocabPath || "";
     this.evelynVocabJSON = opts.evelynVocabJSON || null;
@@ -1661,12 +1642,11 @@
     var hasExactRolePeer = !!(adapted.preferredRole && otherRoy3Pre.some(function (m) {
       return String(m.role || m.id).toLowerCase() === adapted.preferredRole;
     }));
-    var skipEvelynDraftForSpecialist = !!(hasExactRolePeer && adapted.preferredRole !== "evelyn");
+    var skipEvelynDraftForSpecialist = !!(hasExactRolePeer && adapted.preferredRole !== "evelyn") || !!opts.singleBody;
     if (this.cpuEvelyn && this.cpuEvelyn.loaded && !skipEvelynDraftForSpecialist) {
-      /* Keep synchronous pre-wave CPU Evelyn draft ultra-compact on large models (D >= 512)
-         and run full CPU Evelyn generation IN PARALLEL on a worker thread while GPUs compute! */
+      /* Keep prompt body whole (<95% never sliced; >95% condensed without dropping middle) */
       var isLargeCpuModel = (this.cpuEvelyn.D || 0) >= 512;
-      var fastPrompt = isLargeCpuModel ? roy3Prompt.slice(-220) : roy3Prompt;
+      var fastPrompt = roy3Prompt;
       var draftLen = opts.draftTokens !== undefined ? opts.draftTokens : (isLargeCpuModel ? 4 : 12);
       this.cpuEvelyn.reset();
       var cpuRes = this.cpuEvelyn.thinkWithMargin(fastPrompt, Math.max(2, draftLen));
@@ -1708,12 +1688,13 @@
       var wb = route.weights[String(b.role || b.id).toLowerCase()] || b.weight || 1.0;
       return wb - wa;
     });
-    if (adapted.preferredRole && otherHttp.length === 0) {
+    if ((adapted.preferredRole || opts.singleBody) && otherHttp.length === 0 && !includeGpuEvelyn && typeof opts.verify !== "function") {
       var exactRolePeers = sortedOtherRoy3.filter(function (m) {
-        return String(m.role || m.id).toLowerCase() === adapted.preferredRole;
+        return !adapted.preferredRole || String(m.role || m.id).toLowerCase() === adapted.preferredRole;
       });
-      if (exactRolePeers.length > 0 && adapted.minTokens >= 250) {
-        sortedOtherRoy3 = exactRolePeers;
+      if (exactRolePeers.length > 0) {
+        /* A brief under 95% is one call on one model — keep whole on the single top specialist */
+        sortedOtherRoy3 = [exactRolePeers[0]];
       }
     }
     var activeSpecs = [];
@@ -2011,9 +1992,9 @@
       httpWaveOut = outH;
       onWave1Settled();
     });
-    /* Run CPU Evelyn candidate IN PARALLEL on worker thread while GPUs run (zero post-GPU stall!) */
+    /* Run CPU Evelyn candidate IN PARALLEL on worker thread while GPUs run (prompt body kept whole, zero -260 slice) */
     if (this.cpuEvelyn && this.cpuEvelyn.loaded && !skipEvelynDraftForSpecialist) {
-      var cpuPromptCompact = (this.cpuEvelyn.D || 0) >= 512 ? roy3Prompt.slice(-260) : roy3Prompt;
+      var cpuPromptCompact = roy3Prompt;
       var cpuTokCap = (this.cpuEvelyn.D || 0) >= 512 ? Math.min(maxTokens, 36) : maxTokens;
       this.cpuPool.runChunk([cpuPromptCompact], cpuTokCap, function (_eC, respC) {
         var c0 = respC && respC.results && respC.results[0];
@@ -2212,7 +2193,7 @@
     var skipIslEvelynDraft = !!(hasIslRolePeer && adaptedIsl.preferredRole !== "evelyn");
     if (this.cpuEvelyn && this.cpuEvelyn.loaded && !skipIslEvelynDraft) {
       var isLargeIslCpu = (this.cpuEvelyn.D || 0) >= 512;
-      var fastIslPrompt = isLargeIslCpu ? roy3Prompt.slice(-220) : roy3Prompt;
+      var fastIslPrompt = roy3Prompt;
       var dLenIsl = opts.draftTokens !== undefined ? opts.draftTokens : (isLargeIslCpu ? 4 : 12);
       this.cpuEvelyn.reset();
       var dRes = this.cpuEvelyn.thinkWithMargin(fastIslPrompt, Math.max(2, dLenIsl));
@@ -2566,11 +2547,38 @@
     });
   };
 
-  /* Unified .ask(query, opts, cb) router across all 5 modes */
+  /* Unified Kaizo Trillhelm Recursive Subagent & 12+ Model Matrix execution */
+  EvelynMultiDeviceAgent.prototype.runSubagentMatrix = function (query, opts, cb) {
+    if (typeof opts === "function") { cb = opts; opts = {}; }
+    opts = opts || {};
+    if (!KaizoSub || !KaizoSub.KaizoTrillhelmOrchestrator) {
+      if (cb) cb(new Error("kaizo_trillhelm_subagents.js not loaded"));
+      return null;
+    }
+    try {
+      var orch = new KaizoSub.KaizoTrillhelmOrchestrator({
+        perModelFull: !!opts.perModelFull,
+        virtualElasticPaging: opts.virtualElasticPaging !== false
+      });
+      var out = orch.execute(query, opts);
+      if (cb) cb(null, out);
+      return out;
+    } catch (eSub) {
+      if (cb) cb(eSub);
+      else throw eSub;
+      return null;
+    }
+  };
+
+  /* Unified .ask(query, opts, cb) router across all modes + Kaizo Trillhelm Subagents */
   EvelynMultiDeviceAgent.prototype.ask = function (queryOrArray, opts, cb) {
     if (typeof opts === "function") { cb = opts; opts = {}; }
     opts = opts || {};
     var m = String(opts.mode || "full_spectrum").toLowerCase();
+    if (m === "subagents" || m === "kaizo_trillhelm" || m === "kaizo_trillhelm_subagents") {
+      this.runSubagentMatrix(Array.isArray(queryOrArray) ? queryOrArray[0] : queryOrArray, opts, cb);
+      return;
+    }
     if (m === "tri_evelyn" || m === "tri_evelyn_1cpu_2gpu" || m === "tri") {
       this.runTriEvelyn1Cpu2Gpu(queryOrArray, opts, cb);
       return;
@@ -2703,9 +2711,12 @@
     CpuEvelynWorkerPool: CpuEvelynWorkerPool,
     MultiGpuDaemonClient: MultiGpuDaemonClient,
     EvelynMultiDeviceAgent: EvelynMultiDeviceAgent,
+    KaizoTrillhelmAgent: EvelynMultiDeviceAgent,
     createFromLocalModelsDir: createFromLocalModelsDir,
     DurableHarness: DurableH,
-    VideoToGame: VideoGame
+    VideoToGame: VideoGame,
+    Subagents: KaizoSub,
+    NdMatrix: KaizoNd
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = API;

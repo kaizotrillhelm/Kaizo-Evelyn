@@ -111,6 +111,7 @@ SCHED = {"warmup": 0, "decay": 0.5}
 
 # quantisation-aware training switch, set once by main() (module level so every block reads the same one)
 QAT = {"on": False}
+INT8_QAT = {"on": False}
 SDPA = {"on": False}
 
 try:
@@ -291,10 +292,20 @@ def ternary_q(w):
     return torch.sign(w) * keep.to(w.dtype) * scale
 
 
+def int8_row_q(w):
+    """Symmetric per-row Int8 weight quantisation matching write_table() exactly."""
+    big = w.abs().amax(dim=-1, keepdim=True).clamp(min=1e-20)
+    scale = big / 127.0
+    q = torch.clamp(torch.round(w / scale), -127.0, 127.0)
+    return q * scale
+
+
 def qw(w):
-    """The weight a block uses in the forward pass: the shadow weight itself, or its ternary image with a straight-through gradient."""
+    """The weight a block uses in the forward pass: shadow float, exact per-row Int8 STE, or ternary STE."""
     if QAT["on"]:
         return w + (ternary_q(w) - w).detach()
+    if INT8_QAT["on"]:
+        return w + (int8_row_q(w) - w).detach()
     return w
 
 
@@ -1018,6 +1029,156 @@ def export_lora_file(model, path):
     return tlora_io.write_tlora(path, spec, ads)
 
 
+def window_95_bounds(ctx_len):
+    """Return (ctx_95, rem_5) for the 2026-11-30 Large-Briefs-One-Body rule."""
+    c = max(4, int(ctx_len))
+    ctx_95 = max(2, int(c * 0.95))
+    if ctx_95 >= c:
+        ctx_95 = c - 1
+    return ctx_95, max(1, c - ctx_95)
+
+
+def sanitize_prompt_body_ids(ids):
+    """End token (1) ends an answer; it never splits the prompt body that came before it."""
+    return [int(tid) if int(tid) > 1 else 32 for tid in ids]
+
+
+def _token_salience_score(tid):
+    t = int(tid)
+    if t <= 32:
+        return 0
+    if t >= 256:
+        return 4
+    if (48 <= t <= 57) or (65 <= t <= 90) or (97 <= t <= 122) or t == 95:
+        return 3
+    if 33 <= t < 127:
+        return 2
+    return 1
+
+
+def condense_overflow_tokens(overflow_ids, target_len):
+    """Condense tokens past 95% into target_len tokens while preserving start, middle, and end.
+
+    Never performs a head-and-tail cut that drops the middle: partitions the entire overflow
+    [0, N) into uniform chronological regions and selects the highest-salience contiguous
+    micro-span inside every region so information from every part of the body survives.
+    """
+    clean = sanitize_prompt_body_ids(overflow_ids)
+    cap = max(1, int(target_len))
+    n = len(clean)
+    if n == 0:
+        return []
+    if n <= cap:
+        return clean[:cap]
+    span_w = min(4, max(1, cap // 8)) if cap >= 8 else 1
+    n_groups = max(1, cap // span_w)
+    out = []
+    seen_first = set()
+    for g in range(n_groups):
+        reg_lo = (g * n) // n_groups
+        reg_hi = ((g + 1) * n) // n_groups
+        if reg_hi <= reg_lo:
+            reg_hi = min(n, reg_lo + 1)
+        w = min(span_w, reg_hi - reg_lo, cap - len(out))
+        if w <= 0:
+            break
+        max_start = max(reg_lo, reg_hi - w)
+        if g == n_groups - 1 and max_start > reg_lo:
+            best_pos = max_start
+        else:
+            stride = max(1, (max_start - reg_lo) // 16)
+            best_pos = reg_lo
+            best_sc = -1
+            pos = reg_lo
+            while pos <= max_start:
+                sc = 0
+                for k in range(w):
+                    sc += _token_salience_score(clean[pos + k])
+                lead = clean[pos]
+                if lead not in seen_first and lead > 32:
+                    sc += 2
+                if sc > best_sc:
+                    best_sc = sc
+                    best_pos = pos
+                pos += stride
+        seen_first.add(clean[best_pos])
+        out.extend(clean[best_pos:best_pos + w])
+        if len(out) >= cap:
+            break
+    if len(out) < cap:
+        rem = cap - len(out)
+        mid_lo = n // 3
+        mid_hi = max(mid_lo + 1, (2 * n) // 3)
+        for k in range(rem):
+            idx = mid_lo + ((k * (mid_hi - mid_lo)) // max(1, rem))
+            out.append(clean[min(n - 1, idx)])
+    return out[:cap]
+
+
+def prepare_training_sequence(p_raw, t_raw, ctx_len, max_tgt_override=None):
+    """Build (seq_list, start_idx, case_name):
+      - Pure one-body continuation rows (empty t_raw):
+          1. Under 95% (len(p) < ctx_95): single contiguous prompt body alone; nothing concatenated.
+          2. At 95%    (len(p) == ctx_95): whole brief + end token 1.
+          3. Past 95%  (len(p) > ctx_95): first 95% whole + condensed overflow concatenation.
+      - Supervised SFT {prompt, target} pairs (non-empty t_raw):
+          * Strips internal end tokens from prompt body; condenses ONLY overflow past 95% when len(p) > ctx_95.
+          * Separates prompt and target with token [1] (start_idx = len(p_eff) + 1).
+          * NEVER appends trailing EOS [1] if target had to be truncated (zero mid-code EOS poisoning!).
+    """
+    ctx_95, rem_5 = window_95_bounds(ctx_len)
+    p = sanitize_prompt_body_ids(p_raw)
+    ans = sanitize_prompt_body_ids(t_raw or [])
+
+    if ans:
+        tgt_budget = int(max_tgt_override) if max_tgt_override is not None else max(rem_5, int(ctx_len) - len(p) - 2)
+        tgt_budget = max(1, min(int(ctx_len) - 2, tgt_budget))
+        max_p_for_ans = max(1, min(ctx_95, int(ctx_len) - min(len(ans), tgt_budget) - 2))
+        if len(p) <= max_p_for_ans:
+            p_eff = p if p else [32]
+            c_name = "sft_fit"
+        elif len(p) <= ctx_95 and len(p) + 2 <= int(ctx_len):
+            p_eff = p
+            c_name = "sft_under_95"
+        else:
+            keep_head = max(1, int(max_p_for_ans * 0.90))
+            cond_len = max(1, max_p_for_ans - keep_head)
+            p_eff = p[:keep_head] + condense_overflow_tokens(p[keep_head:], cond_len)
+            c_name = "sft_condensed"
+        room_after_sep = max(1, int(ctx_len) - len(p_eff) - 1)
+        use_cap = min(len(ans), tgt_budget, room_after_sep)
+        was_truncated = len(ans) > use_cap or (len(p_eff) + 1 + use_cap >= int(ctx_len) + 1)
+        ans_slice = ans[:use_cap]
+        tail_eos = [] if was_truncated else [1]
+        seq = (p_eff + [1] + ans_slice + tail_eos)[:int(ctx_len) + 1]
+        return seq, len(p_eff) + 1, c_name
+
+    ans_limit = rem_5 if max_tgt_override is None else max(1, min(rem_5, int(max_tgt_override)))
+
+    if len(p) < ctx_95:
+        if len(p) == 0:
+            seq = [32, 32]
+        elif len(p) == 1:
+            seq = [p[0], p[0]]
+        else:
+            seq = p[:ctx_len + 1]
+        return seq, 1, "under_95"
+
+    if len(p) == ctx_95:
+        seq = (p + [1])[:ctx_len + 1]
+        return seq, len(p), "at_95"
+
+    # Past 95%: keep first 95% whole; condense ONLY the overflow past 95% without dropping middle.
+    head_95 = p[:ctx_95]
+    overflow = p[ctx_95:]
+    cond_budget = max(1, (ctx_len + 1) - ctx_95)
+    condensed = condense_overflow_tokens(overflow, cond_budget)
+    seq = (head_95 + condensed)[:ctx_len + 1]
+    if len(seq) < 2:
+        seq = [32, 32]
+    return seq, 1, "past_95"
+
+
 def build_fim_pair(prompt_ids, target_ids, enc_fn, max_p, max_tgt):
     """Place <PRE> pre <SUF> suf <MID> in the prompt and the middle span in the target."""
     if len(target_ids) < 9:
@@ -1025,9 +1186,17 @@ def build_fim_pair(prompt_ids, target_ids, enc_fn, max_p, max_tgt):
     a = max(1, len(target_ids) // 3)
     b = max(a + 1, (2 * len(target_ids)) // 3)
     pre, mid, suf = target_ids[:a], target_ids[a:b], target_ids[b:]
-    fim_prompt = prompt_ids + enc_fn("\n<PRE> ") + pre + enc_fn(" <SUF> ") + suf + enc_fn(" <MID>")
+    mid_tag = sanitize_prompt_body_ids(enc_fn(" <MID>"))
+    fim_body = sanitize_prompt_body_ids(prompt_ids + enc_fn("\n<PRE> ") + pre + enc_fn(" <SUF> ") + suf)
+    fim_prompt = fim_body + mid_tag
     if len(fim_prompt) > max_p:
-        fim_prompt = fim_prompt[-max_p:]
+        keep_95 = max(1, int(max_p * 0.95))
+        rem_budget = max(1, max_p - keep_95)
+        if rem_budget > len(mid_tag) + 1 and keep_95 < len(fim_body):
+            cond = condense_overflow_tokens(fim_body[keep_95:], rem_budget - len(mid_tag))
+            fim_prompt = (fim_body[:keep_95] + cond + mid_tag)[:max_p]
+        else:
+            fim_prompt = fim_prompt[:keep_95] + condense_overflow_tokens(fim_prompt[keep_95:], max_p - keep_95)
     return fim_prompt, mid[:max_tgt]
 
 
@@ -1211,8 +1380,10 @@ def main():
     vocab_override = any(x == "--VOCAB" for x in sys.argv)
     if tok is not None and not vocab_override:
         a.VOCAB = len(tok.vocab)
-    max_tgt = max(1, min(int(a.max_target_tokens or 36), a.CTX - 3))
-    max_p = max(1, a.CTX - max_tgt - 2)
+    ctx_95, rem_5 = window_95_bounds(a.CTX)
+    explicit_max_tgt = any(x == "--max-target-tokens" or x.startswith("--max-target-tokens=") for x in sys.argv)
+    max_tgt = max(1, min(a.CTX - 2, int(a.max_target_tokens))) if explicit_max_tgt else max(rem_5, a.CTX // 2)
+    max_p = ctx_95
 
     if (a.deeploop or a.smelt or a.banach_align) and a.train_loops < 2:
         sys.exit("--deeploop, --banach-align and --smelt need --train-loops > 1")
@@ -1260,20 +1431,22 @@ def main():
     rows = [json.loads(l) for l in open(a.pairs, encoding="utf-8") if l.strip()]
     nheads = max((len(r.get("heads") or []) for r in rows), default=0)
     samples = []
+    case_counts = {"under_95": 0, "at_95": 0, "past_95": 0}
     for r in rows:
-        p = enc(r["prompt"])
-        if len(p) > max_p:
-            # Keep HEAD (system/task contract) + TAIL (repair errors); never left-slice the prompt off.
-            head_n = max(8, max_p // 2)
-            tail_n = max_p - head_n
-            p = p[:head_n] + p[-tail_n:]
-        t = enc(r["target"])[:max_tgt]
-        if a.fim and t and ("function" in r.get("target", "") or "{" in r.get("target", "") or ".js" in str(r.get("kind", ""))):
+        p = sanitize_prompt_body_ids(enc(r["prompt"]))
+        t = sanitize_prompt_body_ids(enc(r.get("target") or ""))
+        if a.fim and t and len(p) >= ctx_95 and ("function" in r.get("target", "") or "{" in r.get("target", "") or ".js" in str(r.get("kind", ""))):
             if (hash(r.get("target", "")) & 1) == 0 and len(t) >= 9:
-                p, t = build_fim_pair(p, t, enc, max_p, max_tgt)
-        seq = torch.tensor((p + [1] + t + [1])[:a.CTX + 1], dtype=torch.long)
+                p, t = build_fim_pair(p, t, enc, ctx_95, max_tgt)
+        seq_list, start_idx, case_name = prepare_training_sequence(
+            p, t, a.CTX, max_tgt_override=(max_tgt if explicit_max_tgt else None)
+        )
+        case_counts[case_name] = case_counts.get(case_name, 0) + 1
+        seq = torch.tensor(seq_list, dtype=torch.long)
         group = r.get("group") or r.get("kind") or (str(r.get("id") or "misc").split("_")[0])
-        samples.append((seq, len(p) + 1, r.get("heads"), tbytes((p + [1] + t + [1])[len(p) + 1:a.CTX + 1]), group))
+        samples.append((seq, start_idx, r.get("heads"), max(1, tbytes(seq_list[start_idx:])), group, p, t))
+    print("window 95%% layout (CTX=%d, brief_95=%d, ans_5=%d): under_95=%d, at_95=%d, past_95=%d" % (
+        a.CTX, ctx_95, rem_5, case_counts["under_95"], case_counts["at_95"], case_counts["past_95"]))
 
     # Group-level held-out split: entire domain/template groups go to val (no duplicate leakage).
     val = []
@@ -1407,21 +1580,21 @@ def main():
             seq, start, hv, tb = item[0], item[1], item[2], item[3]
             if ctx_cap is not None and len(seq) > ctx_cap + 1:
                 keep = ctx_cap + 1
-                # Preserve the whole prompt when possible; trim target (after `start`) first.
-                if start + 1 < keep:
+                # Always route bucket overflows through 3-case prepare_training_sequence (zero head+tail or tail-drop).
+                if False and start + 1 < keep:
                     seq = seq[:keep]
                     # start unchanged — prompt intact
                 else:
-                    # Prompt alone exceeds bucket: keep prompt head+tail, drop most of target.
-                    prompt = seq[:start]
-                    head_n = max(4, (keep - 2) // 2)
-                    tail_n = max(4, (keep - 2) - head_n)
-                    if len(prompt) > head_n + tail_n:
-                        prompt = prompt[:head_n] + prompt[-tail_n:]
-                    target = seq[start:start + max(1, keep - len(prompt))]
-                    seq = prompt + target
-                    start = len(prompt)
-                    start = max(1, min(start, len(seq) - 1))
+                    if len(item) >= 7:
+                        p_orig, t_orig = item[5], item[6]
+                    else:
+                        s_l = seq.tolist() if torch.is_tensor(seq) else list(seq)
+                        p_orig = s_l[:start]
+                        t_orig = [tok_i for tok_i in s_l[start:] if tok_i > 1] if start > 1 else []
+                    seq_c, start_c, _ = prepare_training_sequence(p_orig, t_orig, ctx_cap)
+                    seq = torch.tensor(seq_c, dtype=torch.long)
+                    start = start_c
+                    tb = max(1, tbytes(seq_c[start_c:]))
             capped.append((seq, start, hv, tb))
         n = max(len(s[0]) for s in capped) - 1
         if ctx_cap is not None:
@@ -1693,8 +1866,9 @@ def main():
         prog_s = float(ep) / float(max(1, sft_epochs))
         if a.ternary_cooldown_frac > 0.0:
             QAT["on"] = prog_s >= (1.0 - float(a.ternary_cooldown_frac))
+            INT8_QAT["on"] = False
         elif a.qat_cooldown_frac > 0.0 and not a.bitnet_158:
-            QAT["on"] = prog_s >= (1.0 - float(a.qat_cooldown_frac))
+            INT8_QAT["on"] = prog_s >= (1.0 - float(a.qat_cooldown_frac))
         model.layerskip_exit = bool(a.layerskip_exit and prog_s >= float(a.layerskip_start_frac))
         rng_ep = np.random.default_rng(a.seed + 10000 + ep)
         order_all = rng_ep.permutation(len(samples))
@@ -1738,18 +1912,27 @@ def main():
                 pos_ids = None
                 if a.pack_intra_doc and len(chunk) > 1:
                     cap_len = ctx_cap if ctx_cap is not None else a.CTX
+                    cap_95, _ = window_95_bounds(cap_len)
+                    # Packing stays OFF while the window in use is under 95% full:
+                    # an under-95% sequence is never concatenated beside a neighbor document.
                     bx_rows, by_rows, bdoc_rows, bpos_rows = [], [], [], []
                     packed_heads = []
                     cur_x, cur_y, cur_d, cur_p, dc = [], [], [], [], 1
                     for seq, start, hv, _tb, *_rest in chunk:
-                        s_raw = seq.tolist() if torch.is_tensor(seq) else seq
+                        s_raw = seq.tolist() if torch.is_tensor(seq) else list(seq)
+                        if len(s_raw) > cap_len + 1:
+                            p_r = _rest[1] if len(_rest) >= 2 else s_raw[:start]
+                            t_r = _rest[2] if len(_rest) >= 3 else []
+                            s_raw, start, _ = prepare_training_sequence(p_r, t_r, cap_len)
                         s_trim = s_raw[:cap_len + 1]
                         if len(s_trim) < 2:
                             continue
                         xp = s_trim[:-1]
                         yp = [-100] * max(0, min(start - 1, len(xp))) + s_trim[max(1, start):len(xp) + 1]
                         yp = yp[:len(xp)]
-                        if len(cur_x) + len(xp) > cap_len and cur_x:
+                        # Flush whenever cur_x is non-empty and either under 95% full (cannot pack onto <95% body)
+                        # or adding xp would overflow cap_len.
+                        if cur_x and (len(cur_x) < cap_95 or len(cur_x) + len(xp) > cap_len):
                             pad = cap_len - len(cur_x)
                             bx_rows.append(cur_x + [0] * pad)
                             by_rows.append(cur_y + [-100] * pad)
@@ -1761,7 +1944,9 @@ def main():
                             packed_heads.append((len(bx_rows), sep_off, hv))
                         cur_x.extend(xp); cur_y.extend(yp); cur_d.extend([dc] * len(xp)); cur_p.extend(range(len(xp))); dc += 1
                     if cur_x:
-                        n = len(cur_x) if not bx_rows else cap_len
+                        n = max(len(cur_x), max((len(r_x) for r_x in bx_rows), default=len(cur_x)))
+                        if bx_rows and n < cap_len:
+                            n = cap_len
                         pad = n - len(cur_x)
                         bx_rows.append(cur_x + [0] * pad)
                         by_rows.append(cur_y + [-100] * pad)
@@ -2007,7 +2192,8 @@ def main():
         sub = Roy3Torch(
             src_model.VOCAB, src_model.CTX, m_d, src_model.L, m_h, m_hid, src_model.use_rope, src_model.nheads, src_model.train_loops,
             moe=None, deeploop=src_model.deeploop, smelt=src_model.smelt, mtp=False,
-            kv_heads=(m_kv if src_model.kv_heads else 0), relu2=src_model.relu2, rope_base=src_model.rope_base
+            kv_heads=(m_kv if src_model.kv_heads else 0), relu2=src_model.relu2, rope_base=src_model.rope_base,
+            banach_align=src_model.banach_align, banach_gamma=src_model.banach_gamma
         ).to(device)
         with torch.no_grad():
             sub.emb.weight.copy_(src_model.emb.weight[:, :m_d])

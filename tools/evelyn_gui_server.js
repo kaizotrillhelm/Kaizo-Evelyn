@@ -35,6 +35,12 @@ var KaizosShell = null;
 try { KaizosShell = require(path.join(JS_DIR, "evelyn_kaizos_shell.js")); } catch (_eKzSrv) { KaizosShell = null; }
 var KaizoOmega = null;
 try { KaizoOmega = require(path.join(ROOT, "kaizo_suite", "kaizo_omega_master.js")); } catch (_eOmSrv) { KaizoOmega = null; }
+var KaizoSubagents = null;
+try { KaizoSubagents = require(path.join(JS_DIR, "kaizo_trillhelm_subagents.js")); } catch (_eSubSrv) { KaizoSubagents = null; }
+var KaizoNdMatrix = null;
+try { KaizoNdMatrix = require(path.join(JS_DIR, "kaizo_trillhelm_nd_matrix.js")); } catch (_eNdSrv) { KaizoNdMatrix = null; }
+var KaizoSpatialLattice = null;
+try { KaizoSpatialLattice = require(path.join(JS_DIR, "kaizo_trillhelm_spatial_lattice.js")); } catch (_eSpSrv) { KaizoSpatialLattice = null; }
 
 /* Whitelist of allowed regression test suites referenced by CapTree.LEAF_SPECS */
 var ALLOWED_CAP_SUITES = (function () {
@@ -214,16 +220,17 @@ function executeChatJob(body, doneJob) {
     pins: body.pins || null
   });
 
-  /* Keep CPU Evelyn at its exact training nominalCtx (e.g. 2048) for normal prompts so RoPE
-     frequencies are never unnecessarily stretched; only expand when prompt + reply needs more! */
+  /* The training length stays the RoPE nominal. The live window is this model's share of the
+     agent pool (the whole pool when it is the only model). Never pull a loaded model back
+     down to the 4,096 or 8,192 training length. */
   if (agent.cpuEvelyn && agent.cpuEvelyn.loaded && typeof agent.cpuEvelyn.resizeContext === "function" && agent.cpuEvelyn.useRoPE) {
-    var nominalCpuCtx = agent.cpuEvelyn.nominalCtx || 2048;
-    var estNeedCtx = Math.ceil(msgText.length / 2) + maxTokens + 128;
-    var targetCpuCtx = estNeedCtx > nominalCpuCtx
-      ? Math.min(Math.max(nominalCpuCtx, ctxPlan.selectedCtx), 8192)
-      : nominalCpuCtx;
-    if (targetCpuCtx !== agent.cpuEvelyn.CTX && targetCpuCtx >= 256) {
+    var shareFloor = ctxPlan.perModelMinimumCtx || 0;
+    var shareCeil = ctxPlan.perModelMaximumCtx || 1048576;
+    if (agent.cpuEvelyn.CTX < shareFloor && shareFloor >= 256) {
+      var targetCpuCtx = Math.max(shareFloor, Math.min(ctxPlan.selectedCtx || shareFloor, shareCeil));
       try { agent.cpuEvelyn.resizeContext(targetCpuCtx); } catch (_eRc) {}
+    } else if (agent.cpuEvelyn.CTX > shareCeil && shareCeil >= 256) {
+      try { agent.cpuEvelyn.resizeContext(shareCeil); } catch (_eRc2) {}
     }
   }
 
@@ -270,6 +277,25 @@ function executeChatJob(body, doneJob) {
       }
     }
     if (filtered.length > 0) customRoy3Peers = filtered;
+  }
+
+  /* Mode 0: Kaizo Trillhelm Recursive Subagents & 12+ Model Matrix */
+  if (modeId === "subagents" || modeId === "kaizo_trillhelm" || modeId === "kaizo_trillhelm_subagents") {
+    if (!KaizoSubagents) { doneJob(new Error("kaizo_trillhelm_subagents not loaded")); return; }
+    var tSub0 = Date.now();
+    var orchSub = new KaizoSubagents.KaizoTrillhelmOrchestrator({
+      perModelFull: !!body.perModelFull,
+      virtualElasticPaging: body.virtualElasticPaging !== false
+    });
+    var resSub = orchSub.execute(msgText, {
+      perModelFull: !!body.perModelFull,
+      morphology: body.morphology || undefined,
+      maxDepth: Number(body.maxDepth) || 2
+    });
+    resSub.contextPlan = ctxPlan;
+    resSub.wallMs = Date.now() - tSub0;
+    doneJob(null, resSub);
+    return;
   }
 
   /* Mode 1: CPU Only */
@@ -760,6 +786,149 @@ var server = http.createServer(function (req, res) {
       var qTxt = String((body && (body.prompt || body.message || body.q)) || "");
       var pMode = String((body && body.mode) || "everyday");
       sendJson(res, 200, { ok: true, result: ctrlA.askOmega(qTxt, pMode) });
+    });
+    return;
+  }
+
+  if ((req.method === "GET" || req.method === "POST") && pathname === "/api/subagents/pool-plan") {
+    if (!KaizoSubagents) { sendJson(res, 503, { ok: false, error: "kaizo_trillhelm_subagents not loaded" }); return; }
+    var buildPoolPlan = function (params) {
+      params = params || {};
+      var perModel = params.perModelFull === true || params.perModelFull === "1" || params.perModelFull === "true";
+      var virtualPaging = params.virtualElasticPaging !== false && params.virtualElasticPaging !== "0" && params.virtualElasticPaging !== "false";
+      var orchP = new KaizoSubagents.KaizoTrillhelmOrchestrator({
+        perModelFull: perModel,
+        virtualElasticPaging: virtualPaging
+      });
+      var modeP = String(params.mode || "flat").toLowerCase();
+      var planOut = modeP === "tree"
+        ? orchP.buildRecursiveMitoticTree(String(params.goal || "Recursive subagent pool plan"), {
+            maxDepth: Math.max(1, Math.min(6, Number(params.maxDepth) || 2)),
+            branchFactor: Math.max(2, Math.min(4, Number(params.branchFactor) || 2)),
+            perModelFull: perModel,
+            virtualElasticPaging: virtualPaging
+          })
+        : orchP.ledger.planFlatModels(Math.max(1, Math.min(16, Number(params.modelCount) || 5)), {
+            perModelFull: perModel,
+            virtualElasticPaging: virtualPaging
+          });
+      sendJson(res, 200, { ok: true, director: "Kaizo Trillhelm", mode: modeP, plan: planOut });
+    };
+    if (req.method === "GET") {
+      buildPoolPlan(qObj);
+    } else {
+      readBodyJson(req, function (err, body) {
+        if (err) { sendJson(res, 400, { ok: false, error: err.message }); return; }
+        buildPoolPlan(body);
+      });
+    }
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/subagents/presets") {
+    if (!KaizoNdMatrix) { sendJson(res, 503, { ok: false, error: "kaizo_trillhelm_nd_matrix not loaded" }); return; }
+    var hwNow = {
+      cpuThreads: (os.cpus() || []).length || 4,
+      ramTotalMiB: Math.round(os.totalmem() / 1048576),
+      ramFreeMiB: Math.round(os.freemem() / 1048576),
+      gpus: queryLiveNvidiaGpus()
+    };
+    var vaultSrv = new KaizoNdMatrix.UnifiedPresetVault();
+    sendJson(res, 200, { ok: true, director: "Kaizo Trillhelm", hardware: hwNow, presets: vaultSrv.listAll(hwNow) });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/subagents/presets") {
+    readBodyJson(req, function (err, body) {
+      if (err) { sendJson(res, 400, { ok: false, error: err.message }); return; }
+      if (!KaizoNdMatrix) { sendJson(res, 503, { ok: false, error: "kaizo_trillhelm_nd_matrix not loaded" }); return; }
+      var hwSave = {
+        cpuThreads: (os.cpus() || []).length || 4,
+        ramTotalMiB: Math.round(os.totalmem() / 1048576),
+        ramFreeMiB: Math.round(os.freemem() / 1048576),
+        gpus: queryLiveNvidiaGpus()
+      };
+      var vaultS = new KaizoNdMatrix.UnifiedPresetVault();
+      var savedOut = vaultS.saveTweakedPreset((body && body.basePreset) || (body && body.id) || "preset_3d_balanced_trio", body || {}, hwSave);
+      sendJson(res, 200, savedOut);
+    });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/subagents/hunt-gems") {
+    readBodyJson(req, function (err, body) {
+      if (err) { sendJson(res, 400, { ok: false, error: err.message }); return; }
+      if (!KaizoNdMatrix) { sendJson(res, 503, { ok: false, error: "kaizo_trillhelm_nd_matrix not loaded" }); return; }
+      var hwGem = {
+        cpuThreads: (os.cpus() || []).length || 4,
+        ramTotalMiB: Math.round(os.totalmem() / 1048576),
+        ramFreeMiB: Math.round(os.freemem() / 1048576),
+        gpus: queryLiveNvidiaGpus()
+      };
+      var gemOut = KaizoNdMatrix.huntPresetGems({
+        hwProfile: hwGem,
+        candidateCount: Number(body && body.candidateCount) || 18,
+        liveTopK: Number(body && body.liveTopK) || 5,
+        dimension: body && body.dimension,
+        allowPerModelFull: !!(body && body.allowPerModelFull)
+      });
+      sendJson(res, 200, gemOut);
+    });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/subagents/run") {
+    readBodyJson(req, function (err, body) {
+      if (err) { sendJson(res, 400, { ok: false, error: err.message }); return; }
+      if (!KaizoSubagents) { sendJson(res, 503, { ok: false, error: "kaizo_trillhelm_subagents not loaded" }); return; }
+      var orchR = new KaizoSubagents.KaizoTrillhelmOrchestrator({
+        perModelFull: !!(body && body.perModelFull),
+        virtualElasticPaging: !body || body.virtualElasticPaging !== false
+      });
+      var qR = String((body && (body.prompt || body.message)) || "Heliostat field on a salt flat");
+      sendJson(res, 200, orchR.execute(qR, body || {}));
+    });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/subagents/lattice") {
+    readBodyJson(req, function (err, body) {
+      if (err) { sendJson(res, 400, { ok: false, error: err.message }); return; }
+      if (!KaizoSpatialLattice || !KaizoSubagents) {
+        sendJson(res, 503, { ok: false, error: "kaizo_trillhelm_spatial_lattice not loaded" });
+        return;
+      }
+      body = body || {};
+      var hwLat = {
+        cpuThreads: (os.cpus() || []).length || 4,
+        ramTotalMiB: Math.round(os.totalmem() / 1048576),
+        ramFreeMiB: Math.round(os.freemem() / 1048576),
+        gpus: queryLiveNvidiaGpus()
+      };
+      var act = String(body.action || "run").toLowerCase();
+      if (act === "benchmark") {
+        var bRes = KaizoSpatialLattice.benchmarkLatticeVsNaiveBaseline({
+          rank: Number(body.rank) || 4,
+          sideLength: Number(body.sideLength) || 4,
+          shape: body.shape || "tesseract",
+          ticks: Number(body.ticks) || 5,
+          hwProfile: hwLat
+        });
+        sendJson(res, 200, bRes);
+        return;
+      }
+      var orchL = new KaizoSubagents.KaizoTrillhelmOrchestrator({
+        perModelFull: !!body.perModelFull,
+        virtualElasticPaging: body.virtualElasticPaging !== false
+      });
+      var lOut = orchL.runSpatialLattice(String(body.prompt || "Sparse N-D Spatial Lattice"), {
+        rank: Number(body.rank) || 3,
+        shape: body.shape || undefined,
+        sideLength: body.sideLength ? Number(body.sideLength) : undefined,
+        perModelFull: !!body.perModelFull,
+        hwProfile: hwLat
+      });
+      sendJson(res, 200, lOut);
     });
     return;
   }

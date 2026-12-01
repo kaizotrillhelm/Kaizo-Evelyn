@@ -44,6 +44,9 @@ sys.path.insert(0, HERE)
 import tlora_io
 
 HARD_MAX_ROY3_CTX = 1048576
+STRONG_MIN_CTX = 262144
+STRONG_RAM_BYTES = 16 * 1024 * 1024 * 1024
+STRONG_MIN_CPUS = 8
 MIB = 1024 * 1024
 
 
@@ -79,6 +82,67 @@ def query_host_ram_bytes() -> tuple[int, int]:
         except Exception:
             pass
     return 2048 * MIB, 8192 * MIB
+
+
+def minimum_live_context(bytes_per_token, total_bytes=None, cpu_count=None, model_count=1):
+    """Pool floor shared by every agent and every model alive at once.
+    A strong machine keeps 256k. A weaker machine uses one tenth of total RAM.
+    The pool ceiling is 1,048,576. model_count does not change this floor; plan_context_pool splits it.
+    Returns (machine class, floor tokens, ceiling tokens, model count)."""
+    if total_bytes is None:
+        _free, total_bytes = query_host_ram_bytes()
+    if cpu_count is None:
+        cpu_count = os.cpu_count() or 1
+    n = max(1, int(model_count or 1))
+    bpt = max(1, int(bytes_per_token))
+    strong = int(total_bytes) >= STRONG_RAM_BYTES and int(cpu_count) >= STRONG_MIN_CPUS
+    if strong:
+        return "strong", STRONG_MIN_CTX, HARD_MAX_ROY3_CTX, n
+    budget = int(total_bytes) // 10
+    toks = budget // bpt
+    aligned = (toks >> 6) << 6
+    if aligned < 256:
+        aligned = 256
+    if aligned > HARD_MAX_ROY3_CTX:
+        aligned = HARD_MAX_ROY3_CTX
+    return "weak", aligned, HARD_MAX_ROY3_CTX, n
+
+
+def plan_context_pool(bytes_per_token, model_count=1, per_model_full=False, total_bytes=None, cpu_count=None, hardware_max_ctx=None, hardware_fit_tokens=None):
+    """Shared pool by default: one 256k-or-tenth floor and one 1,048,576 ceiling, split across models.
+    per_model_full gives every model its own floor and its own ceiling."""
+    klass, floor, _ceil, _n = minimum_live_context(bytes_per_token, total_bytes, cpu_count, model_count)
+    cap = HARD_MAX_ROY3_CTX if hardware_max_ctx is None else min(HARD_MAX_ROY3_CTX, int(hardware_max_ctx))
+    pool_min = min(int(floor), cap)
+    n = max(1, int(model_count))
+    if per_model_full:
+        fit = cap if hardware_fit_tokens is None else int(hardware_fit_tokens)
+        grant = min(HARD_MAX_ROY3_CTX, fit // n)
+        grant = HARD_MAX_ROY3_CTX if grant >= HARD_MAX_ROY3_CTX else (grant >> 6) << 6
+        each_max = grant
+        each_min = min(int(floor), each_max)
+        shares = [{"minimumCtx": each_min, "maximumCtx": each_max, "ctx": each_max} for _ in range(n)]
+        return {"mode": "perModelFull", "machineClass": klass, "poolMinimum": int(floor), "poolMaximum": HARD_MAX_ROY3_CTX,
+                "fitsMinimum": each_max >= int(floor), "shares": shares,
+                "totalMaximumTokens": HARD_MAX_ROY3_CTX * n}
+    weights = [1] * n
+    def split_exact(total):
+        piece = (int(total) // n) >> 6 << 6
+        out = [piece] * n
+        rem = int(total) - piece * n
+        i = 0
+        while rem >= 64:
+            out[i % n] += 64
+            rem -= 64
+            i += 1
+        if rem > 0:
+            out[0] += rem
+        return out
+    mins = split_exact(pool_min)
+    maxs = split_exact(cap)
+    shares = [{"minimumCtx": mins[i], "maximumCtx": maxs[i], "ctx": maxs[i]} for i in range(n)]
+    return {"mode": "shared", "machineClass": klass, "poolMinimum": pool_min, "poolMaximum": cap,
+            "fitsMinimum": cap >= int(floor), "shares": shares, "totalMaximumTokens": cap}
 
 
 def compute_ram_reserve_bytes(free_b: int, total_b: int) -> int:
@@ -258,6 +322,136 @@ def parse_tlora_bytes(buf: bytes) -> dict:
     }
 
 
+def window_95_bounds_infer(eff_ctx: int) -> tuple[int, int]:
+    c = max(4, int(eff_ctx))
+    ctx_95 = max(2, int(c * 0.95))
+    if ctx_95 >= c:
+        ctx_95 = c - 1
+    return ctx_95, max(1, c - ctx_95)
+
+
+def _salience_infer(tid: int) -> int:
+    t = int(tid)
+    if t <= 32:
+        return 0
+    if t >= 256:
+        return 4
+    if (48 <= t <= 57) or (65 <= t <= 90) or (97 <= t <= 122) or t == 95:
+        return 3
+    if 33 <= t < 127:
+        return 2
+    return 1
+
+
+def condense_overflow_tokens_infer(overflow_ids: list[int], target_len: int) -> list[int]:
+    """Condense overflow tokens past 95% into target_len tokens while keeping start, middle, and end."""
+    clean = [int(tid) if int(tid) > 1 else 32 for tid in overflow_ids]
+    cap = max(1, int(target_len))
+    n = len(clean)
+    if n == 0:
+        return []
+    if n <= cap:
+        return clean[:cap]
+    span_w = min(4, max(1, cap // 8)) if cap >= 8 else 1
+    n_groups = max(1, cap // span_w)
+    out: list[int] = []
+    seen_first: set[int] = set()
+    for g in range(n_groups):
+        reg_lo = (g * n) // n_groups
+        reg_hi = ((g + 1) * n) // n_groups
+        if reg_hi <= reg_lo:
+            reg_hi = min(n, reg_lo + 1)
+        w = min(span_w, reg_hi - reg_lo, cap - len(out))
+        if w <= 0:
+            break
+        max_start = max(reg_lo, reg_hi - w)
+        if g == n_groups - 1 and max_start > reg_lo:
+            best_pos = max_start
+        else:
+            stride = max(1, (max_start - reg_lo) // 16)
+            best_pos = reg_lo
+            best_sc = -1
+            pos = reg_lo
+            while pos <= max_start:
+                sc = 0
+                for k in range(w):
+                    sc += _salience_infer(clean[pos + k])
+                lead = clean[pos]
+                if lead not in seen_first and lead > 32:
+                    sc += 2
+                if sc > best_sc:
+                    best_sc = sc
+                    best_pos = pos
+                pos += stride
+        seen_first.add(clean[best_pos])
+        out.extend(clean[best_pos:best_pos + w])
+        if len(out) >= cap:
+            break
+    while len(out) < cap:
+        mid_idx = (n // 3) + (len(out) % max(1, n // 3))
+        out.append(clean[min(n - 1, mid_idx)])
+    return out[:cap]
+
+
+def prepare_prompt_for_window_95(raw_ids: list[int], eff_ctx: int, max_tokens: int = 1650) -> dict:
+    """Applies the 2026-11-30 Large-Briefs-One-Body rule for inference up to 1,048,576 tokens:
+      - Strips any internal end token (1) so an end token never splits the prompt body.
+      - Under 95% (len < ctx_95): prefilled whole with nothing concatenated and zero slicing.
+      - At 95%    (len == ctx_95): prefilled whole; generation uses the remaining 5%.
+      - Past 95%  (len > ctx_95): first 95% kept whole; ONLY overflow past 95% is condensed.
+    """
+    ctx_95, rem_5 = window_95_bounds_infer(eff_ctx)
+    clean = [int(tid) if int(tid) > 1 else 32 for tid in raw_ids]
+    if not clean:
+        clean = [32]
+    n_sub = len(clean)
+    if n_sub < ctx_95:
+        gen_room = max(0, int(eff_ctx) - n_sub)
+        return {
+            "ids": clean,
+            "window_case": "under_95",
+            "ctx_95": ctx_95,
+            "rem_5": rem_5,
+            "submitted_tokens": n_sub,
+            "uncondensed_tokens": n_sub,
+            "overflow_tokens": 0,
+            "condensed_tokens": 0,
+            "gen_budget": min(max(0, int(max_tokens)), gen_room),
+        }
+    if n_sub == ctx_95:
+        return {
+            "ids": clean,
+            "window_case": "at_95",
+            "ctx_95": ctx_95,
+            "rem_5": rem_5,
+            "submitted_tokens": n_sub,
+            "uncondensed_tokens": n_sub,
+            "overflow_tokens": 0,
+            "condensed_tokens": 0,
+            "gen_budget": min(max(0, int(max_tokens)), rem_5),
+        }
+    head_95 = clean[:ctx_95]
+    overflow = clean[ctx_95:]
+    if int(max_tokens) <= 0:
+        cond_budget = rem_5
+    else:
+        cond_budget = max(1, min(len(overflow), max(1, rem_5 // 2)))
+    condensed = condense_overflow_tokens_infer(overflow, cond_budget)
+    seq_ids = head_95 + condensed
+    gen_room = max(0, int(eff_ctx) - len(seq_ids))
+    return {
+        "ids": seq_ids,
+        "window_case": "past_95",
+        "ctx_95": ctx_95,
+        "rem_5": rem_5,
+        "submitted_tokens": n_sub,
+        "uncondensed_tokens": ctx_95,
+        "overflow_tokens": len(overflow),
+        "condensed_tokens": len(condensed),
+        "gen_budget": min(max(0, int(max_tokens)), gen_room),
+    }
+
+
 class HybridRoy3CpuGpuEngine:
     """Runs ROY3 + .tlora across BOTH multi-core CPU and CUDA GPU with KV caching (BF16 Tensor Cores by default)."""
 
@@ -423,9 +617,17 @@ class HybridRoy3CpuGpuEngine:
                 max_by_vram = usable_v // max(64, vram_bpt)
 
         fit = int(min(HARD_MAX_ROY3_CTX, max_by_ram, max_by_vram))
-        if fit <= self.nominal_ctx:
-            return self.nominal_ctx
-        return (fit >> 6) << 6
+        kv_dim = int(self.kv_heads) * int(self.HD)
+        bpt = int(self.L) * int(self.inference_loops) * (2 * kv_dim + 8) + 4 * int(self.HD) + 4
+        klass, floor, _ceil, _n = minimum_live_context(bpt, model_count=1)
+        if klass == "strong":
+            if fit >= STRONG_MIN_CTX:
+                return max(STRONG_MIN_CTX, (fit >> 6) << 6)
+            if fit <= self.nominal_ctx:
+                return self.nominal_ctx
+            return (fit >> 6) << 6
+        tenth = floor if fit >= floor else ((fit >> 6) << 6 if fit >= 256 else max(256, fit))
+        return int(tenth)
 
     def _ensure_rope(self, need_ctx: int):
         need_ctx = max(16, min(HARD_MAX_ROY3_CTX, int(need_ctx)))
@@ -645,7 +847,7 @@ class HybridRoy3CpuGpuEngine:
                         return
 
     @torch.no_grad()
-    def generate_batch(self, prompts: list[str], tok: dict, max_tokens: int = 1650) -> list[dict]:
+    def generate_batch(self, prompts: list[str], tok: dict, max_tokens: int = 1650, one_body: bool = False, syntax_guard_fn=None) -> list[dict]:
         """Generates a batch of prompts simultaneously across Hybrid CPU + CUDA GPU!"""
         B = len(prompts)
         if B == 0:
@@ -656,14 +858,17 @@ class HybridRoy3CpuGpuEngine:
 
         live_batch_ctx = self._probe_hardware_max_ctx(batch_size=B) if self.use_rope else self.CTX
         eff_ctx = min(self.CTX, max(self.nominal_ctx, live_batch_ctx))
-        max_prompt = max(16, eff_ctx - (max_tokens + 8))
-        enc_prompts = [tok["encode"](p)[:max_prompt] + [1] for p in prompts]
+        avail_ctx = max(4, eff_ctx - (0 if one_body else 1))
+        prep_list = [prepare_prompt_for_window_95(tok["encode"](p), avail_ctx, max_tokens=max_tokens) for p in prompts]
+        enc_prompts = [pr_info["ids"] + ([] if one_body else [1]) for pr_info in prep_list]
+        gen_budgets = [pr_info["gen_budget"] for pr_info in prep_list]
         spans = [self._extract_quoted_span(p) if self.pointer_copy else None for p in prompts]
         boost_val = float(self.pointer_copy.get("boost", 32.0)) if self.pointer_copy else 0.0
 
         min_p_len = min(len(x) for x in enc_prompts)
         max_p_len = max(len(x) for x in enc_prompts)
-        alloc_ctx = min(eff_ctx, max_p_len + max_tokens + 8)
+        max_gen_needed = max(gen_budgets) if gen_budgets else 0
+        alloc_ctx = min(eff_ctx, max(max_p_len + max_gen_needed + 1, max_p_len + 1))
         self._ensure_rope(alloc_ctx)
 
         # Demand-allocate KV caches per (pass, layer) to exact needed window `alloc_ctx` (zero wasted GBs!)
@@ -757,11 +962,11 @@ class HybridRoy3CpuGpuEngine:
                 bx = self.emb_cpu[x_tok]
                 if not self.use_rope and self.pos_cpu is not None:
                     bx = bx + self.pos_cpu[t_off:S_tot].unsqueeze(0)
-                q_p = torch.arange(t_off, S_tot).unsqueeze(1)
-                k_p = torch.arange(0, S_tot).unsqueeze(0)
-                m_c = torch.where(k_p <= q_p, 0.0, -1e30).view(1, 1, t_len, S_tot)
-                m_cpu = m_c.to(self.cpu_device)
-                m_gpu = m_c.to(self.gpu_device)
+                q_diag = torch.arange(t_len).unsqueeze(1)
+                k_diag = torch.arange(t_len).unsqueeze(0)
+                m_diag = torch.where(k_diag <= q_diag, 0.0, -1e30).view(1, 1, 1, t_len, t_len)
+                m_diag_cpu = m_diag.to(self.cpu_device)
+                m_diag_gpu = m_diag.to(self.gpu_device)
                 cpu_ms_total += (time.perf_counter() - tc0) * 1000.0
 
                 cur = bx
@@ -796,7 +1001,7 @@ class HybridRoy3CpuGpuEngine:
                         vh_s = kv_caches[vl][1][b:b + 1, :, :S_tot, :].unsqueeze(2)
                         qh_s = qn.view(1, t_len, self.kv_heads, self.kv_group, self.HD).permute(0, 2, 3, 1, 4)
                         scores = torch.matmul(qh_s, kh_s.transpose(-2, -1)) / self.att_div
-                        scores = scores + (m_cpu if dev.type == "cpu" else m_gpu).unsqueeze(1)
+                        scores[..., t_off:S_tot] = scores[..., t_off:S_tot] + (m_diag_cpu if dev.type == "cpu" else m_diag_gpu)
                         att = torch.matmul(torch.softmax(scores, dim=-1), vh_s).permute(0, 3, 1, 2, 4).contiguous().view(1, t_len, self.D)
                         bt = F.linear(att, l_obj["wo"]) * vsc
                         cur = cur + bt
@@ -830,12 +1035,14 @@ class HybridRoy3CpuGpuEngine:
         out_ids = [[] for _ in range(B)]
         gen_strs = ["" for _ in range(B)]
         alive = [True] * B
+        modes = [infer_code_prompt_mode(p) if syntax_guard_fn is not False else "free" for p in prompts]
+        vocab_masks = build_vocab_syntax_masks(tok["tokens"]) if any(m != "free" for m in modes) else None
         t_dec0 = time.perf_counter()
 
-        for _step in range(max_tokens):
+        for _step in range(max_gen_needed):
             if not any(alive):
                 break
-            # CPU pointer-copy & greedy selection
+            # CPU pointer-copy, syntax/EOS guard & greedy selection
             tc_sel = time.perf_counter()
             logits_cpu = next_logits.detach().cpu()
             logits_cpu[:, 0] = -1e30  # never pick pad token 0 (matches JS loop v = 1..VOCAB-1)
@@ -843,10 +1050,12 @@ class HybridRoy3CpuGpuEngine:
             for b in range(B):
                 if not alive[b]:
                     continue
-                if pos_vec[b].item() >= alloc_ctx:
+                if len(out_ids[b]) >= gen_budgets[b] or pos_vec[b].item() >= alloc_ctx:
                     alive[b] = False
                     continue
                 apply_anti_repetition_guard(out_ids[b], logits_cpu[b])
+                if modes[b] != "free" and vocab_masks is not None:
+                    apply_code_syntax_guard_py(logits_cpu[b], tok["tokens"], vocab_masks, modes[b], gen_strs[b], _step)
                 if spans[b]:
                     self._apply_pointer_copy_logit(logits_cpu[b], gen_strs[b], spans[b], tok["encode"], boost_val)
                 best_id = int(torch.argmax(logits_cpu[b]).item())
@@ -856,7 +1065,9 @@ class HybridRoy3CpuGpuEngine:
                     chosen[b] = best_id
                     out_ids[b].append(best_id)
                     gen_strs[b] += tok["tokens"][best_id]
-                    if "</html>" in gen_strs[b][-16:] and gen_strs[b].rstrip().endswith("</html>"):
+                    if should_stop_complete_artifact_py(modes[b], gen_strs[b]):
+                        alive[b] = False
+                    elif "</html>" in gen_strs[b][-16:] and gen_strs[b].rstrip().endswith("</html>"):
                         alive[b] = False
             cpu_ms_total += (time.perf_counter() - tc_sel) * 1000.0
 
@@ -1011,6 +1222,211 @@ class HybridRoy3CpuGpuEngine:
         return results
 
 
+def infer_code_prompt_mode(prompt_str: str) -> str:
+    p = str(prompt_str or "").strip()
+    low = p.lower()
+    if p.startswith("[TRACKER_LLM]") or re.search(r"\bjson\s+object\b|\btracker\s+command\b", low):
+        return "json"
+    if (
+        p.startswith(("[THREE_SCENE]", "[WEB_APP]", "[CINEMA]"))
+        or re.search(r"\b(?:single|standalone|self-contained)\s+html\b|\bhtml5?\s+(?:file|page|website|app|scene)\b|<!doctype\s+html", p, re.I)
+    ):
+        return "html"
+    if (
+        p.startswith("[CODE_JS]")
+        or re.search(r"\b(?:write|implement|create|build|provide)\b[\s\S]{0,80}\b(?:javascript|es5|es6|js|glsl|function|module|class|helper)\b", p, re.I)
+        or re.search(r"\bfunction\s+[A-Za-z_$][A-Za-z0-9_$]*\s*\(", p)
+    ):
+        return "js"
+    return "free"
+
+
+def scan_code_state_py(text: str) -> dict:
+    s = str(text or "")
+    n = len(s)
+    brace = paren = bracket = fence_count = non_ws = 0
+    in_sq = in_dq = in_bt = in_lc = in_bc = False
+    i = 0
+    while i < n:
+        ch = s[i]
+        nxt = s[i + 1] if i + 1 < n else ""
+        if ch > " ":
+            non_ws += 1
+        if in_lc:
+            if ch == "\n":
+                in_lc = False
+            i += 1
+            continue
+        if in_bc:
+            if ch == "*" and nxt == "/":
+                in_bc = False
+                i += 2
+                continue
+            i += 1
+            continue
+        if in_sq:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == "'":
+                in_sq = False
+            i += 1
+            continue
+        if in_dq:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                in_dq = False
+            i += 1
+            continue
+        if in_bt:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == "`":
+                in_bt = False
+            i += 1
+            continue
+        if ch == "`" and nxt == "`" and i + 2 < n and s[i + 2] == "`":
+            fence_count += 1
+            i += 3
+            continue
+        if ch == "/" and nxt == "/":
+            in_lc = True
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            in_bc = True
+            i += 2
+            continue
+        if ch == "'":
+            in_sq = True
+        elif ch == '"':
+            in_dq = True
+        elif ch == "`":
+            in_bt = True
+        elif ch == "{":
+            brace += 1
+        elif ch == "}":
+            brace -= 1
+        elif ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren -= 1
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]":
+            bracket -= 1
+        i += 1
+
+    low = s.lower()
+    style_o = len(re.findall(r"<style\b", low))
+    style_c = low.count("</style>")
+    script_o = len(re.findall(r"<script\b", low))
+    script_c = low.count("</script>")
+    return {
+        "non_ws": non_ws,
+        "brace": brace,
+        "paren": paren,
+        "bracket": bracket,
+        "in_str_or_comment": in_sq or in_dq or in_bt or in_lc or in_bc,
+        "fence_count": fence_count,
+        "has_html_open": ("<!doctype" in low or "<html" in low),
+        "has_html_close": ("</html>" in low),
+        "style_unclosed": style_o > style_c,
+        "script_count": script_o,
+        "script_unclosed": script_o > script_c,
+    }
+
+
+def is_ready_for_eos_py(mode: str, gen_text: str) -> bool:
+    if mode == "free":
+        return True
+    st = scan_code_state_py(gen_text)
+    if st["non_ws"] < 8 or st["in_str_or_comment"] or (st["fence_count"] % 2 == 1):
+        return False
+    if mode == "html":
+        return bool(
+            st["has_html_open"]
+            and st["has_html_close"]
+            and not st["style_unclosed"]
+            and not st["script_unclosed"]
+            and st["script_count"] >= 1
+        )
+    if mode == "js":
+        if st["brace"] != 0 or st["paren"] != 0 or st["bracket"] != 0:
+            return False
+        return ("}" in gen_text) or (";" in gen_text) or ("=>" in gen_text)
+    if mode == "json":
+        return st["brace"] == 0 and st["bracket"] == 0 and ("{" in gen_text) and ("}" in gen_text)
+    return True
+
+
+def build_vocab_syntax_masks(tokens: list[str]) -> dict:
+    html_start = []
+    js_start = []
+    doctype_ids = []
+    html_tag_ids = []
+    for i in range(2, len(tokens)):
+        tk = str(tokens[i] or "")
+        tr = tk.lstrip()
+        low = tr.lower()
+        if low.startswith(("<!doctype", "<html", "<head", "<meta", "<style", "<div", "<title")) or tr == "<":
+            html_start.append(i)
+        if low.startswith("<!doctype"):
+            doctype_ids.append(i)
+        if "<html" in tk.lower():
+            html_tag_ids.append(i)
+        if low.startswith(("function", "const ", "var ", "let ", "export ", "class ", "```js", "```javascript")):
+            js_start.append(i)
+    return {
+        "html_start": torch.tensor(html_start, dtype=torch.long) if html_start else None,
+        "js_start": torch.tensor(js_start, dtype=torch.long) if js_start else None,
+        "doctype": torch.tensor(doctype_ids, dtype=torch.long) if doctype_ids else None,
+        "html_tag": torch.tensor(html_tag_ids, dtype=torch.long) if html_tag_ids else None,
+    }
+
+
+def apply_code_syntax_guard_py(logits_1d: torch.Tensor, tokens: list[str], masks: dict, mode: str, gen_str: str, step_idx: int) -> None:
+    if mode == "free":
+        return
+    if not is_ready_for_eos_py(mode, gen_str):
+        logits_1d[1] = -1e30
+    if mode == "js" and step_idx < 6:
+        if masks["html_start"] is not None:
+            logits_1d[masks["html_start"]] = -1e30
+        if step_idx == 0 and masks["js_start"] is not None:
+            logits_1d[masks["js_start"]] += 4.0
+    elif mode == "html" and step_idx == 0 and masks["doctype"] is not None:
+        logits_1d[masks["doctype"]] += 6.0
+    if mode == "html" and step_idx >= 2 and len(gen_str) > 24:
+        if masks["doctype"] is not None:
+            logits_1d[masks["doctype"]] = -1e30
+        if masks["html_tag"] is not None:
+            logits_1d[masks["html_tag"]] = -1e30
+
+
+def should_stop_complete_artifact_py(mode: str, gen_str: str) -> bool:
+    trim = str(gen_str or "").rstrip()
+    if not trim:
+        return False
+    if mode == "html":
+        return trim.lower().endswith("</html>") and is_ready_for_eos_py("html", trim)
+    if mode == "js":
+        st = scan_code_state_py(trim)
+        if st["in_str_or_comment"] or st["brace"] != 0 or st["paren"] != 0 or st["bracket"] != 0:
+            return False
+        if st["fence_count"] >= 2 and st["fence_count"] % 2 == 0 and trim.endswith("```"):
+            return True
+        if st["fence_count"] == 0 and trim.endswith("}") and "function " in trim:
+            return True
+    if mode == "json":
+        st = scan_code_state_py(trim)
+        return (not st["in_str_or_comment"]) and st["brace"] == 0 and st["bracket"] == 0 and trim.endswith("}")
+    return False
+
+
 def apply_anti_repetition_guard(out_ids: list[int], logits_1d: torch.Tensor) -> None:
     """Deterministic contiguous cycle breaker: only suppresses exact back-to-back token loops
     (period 1..20 repeated >= 4 times adjacently, e.g. voxveg/voxveg/voxveg/voxveg), never valid
@@ -1044,6 +1460,7 @@ def _resolve_vocab_auto(model_path: str, vocab_arg: str) -> str:
 
     known_by_size = {
         8192: [
+            os.path.join(root_dir, "models", "kaizo_clean_code_8k", "kaizo_code_vocab8192.json"),
             os.path.join(root_dir, "models", "quartet_3loop_8k", "quartet_vocab8192_bpe.json"),
             os.path.join(root_dir, "models", "quartet_8k_bpe", "quartet_vocab8192_bpe.json"),
             os.path.join(root_dir, "data", "quartet_3loop_8k", "quartet_vocab8192_bpe.json"),
@@ -1106,6 +1523,8 @@ def main():
     ap.add_argument("--max-tokens", type=int, default=1750)
     ap.add_argument("--jobs-json", default="")
     ap.add_argument("--out-json", default="")
+    ap.add_argument("--one-body", action="store_true", help="Continuation mode without [1] prompt separator")
+    ap.add_argument("--no-syntax-guard", action="store_true", help="Disable incremental JS/HTML/JSON syntax & EOS guard")
     ap.add_argument("--step-logits-prompt", default="", help="Emit first 64 logits after prompt+[1] for parity proof")
     a = ap.parse_args()
 
@@ -1151,7 +1570,7 @@ def main():
     jobs = json.load(open(a.jobs_json, "r", encoding="utf-8-sig"))
     prompts = [j["prompt"] if isinstance(j, dict) else str(j) for j in jobs]
     max_toks = int(jobs[0].get("maxTokens", a.max_tokens)) if (jobs and isinstance(jobs[0], dict) and "maxTokens" in jobs[0]) else a.max_tokens
-    res = eng.generate_batch(prompts, tok, max_tokens=max_toks)
+    res = eng.generate_batch(prompts, tok, max_tokens=max_toks, one_body=bool(a.one_body), syntax_guard_fn=(False if a.no_syntax_guard else True))
     payload = {
         "model": a.model,
         "vocab": vocab_resolved,

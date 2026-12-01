@@ -411,7 +411,7 @@ int main(int argc, char **argv) {
   const char *prompt     = NULL;
   const char *step_prompt = NULL;
   EvlKernelTier tier_ov  = EVL_TIER_SCALAR;
-  int has_tier_ov = 0, exact_f32 = 0, threads = 0;
+  int has_tier_ov = 0, exact_f32 = 0, threads = 0, syntax_guard = 0;
   int show_silicon = 0, dump_hex = 0, do_bench = 0, json_out = 0;
   int serve_port = -1, max_tokens = 48, max_ctx_ov = 0;
   int i;
@@ -425,6 +425,7 @@ int main(int argc, char **argv) {
     else if (strcmp(a, "--json") == 0) json_out = 1;
     else if (strcmp(a, "--exact-f32") == 0) exact_f32 = 1;
     else if (strcmp(a, "--q15") == 0) exact_f32 = 0;
+    else if (strcmp(a, "--syntax-guard") == 0) syntax_guard = 1;
     else if (strcmp(a, "--tier") == 0 && i + 1 < argc) {
       if (!parse_tier_arg(argv[++i], &tier_ov)) {
         fprintf(stderr, "Unknown --tier %s\n", argv[i]);
@@ -499,6 +500,7 @@ int main(int argc, char **argv) {
     evl_roy3_free(&eng);
     return 2;
   }
+  eng.syntax_guard_enabled = syntax_guard;
   if (max_ctx_ov > 0 && eng.h.use_rope) {
     if (max_ctx_ov > 1048576) max_ctx_ov = 1048576;
     if (max_ctx_ov < 16) max_ctx_ov = 16;

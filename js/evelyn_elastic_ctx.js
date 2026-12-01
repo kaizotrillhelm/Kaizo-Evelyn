@@ -103,9 +103,6 @@
 
     var reserveBytes = computeRamReserveBytes(free, total, opts.reserveBytes);
     var rawUsable = Math.max(0, free - reserveBytes);
-    var workers = Math.max(1, opts.workers | 0);
-    if (workers > 1) rawUsable = Math.floor(rawUsable / workers);
-
     var pressure = 1;
     if (Gov && Gov.sampleResources && !syntheticFree) {
       try {
@@ -117,6 +114,8 @@
       try { pressure = Gov.pressure() || 1; } catch (e3) { pressure = 1; }
     }
 
+    /* An agent may have 1, 2, or 5 models loaded. The live window is not divided by that count:
+       each model keeps the same floor and the same 1,048,576 ceiling. */
     var usable = Math.floor(rawUsable / Math.max(1.0, pressure));
     var minFloor = syntheticFree ? Math.min(8 * MB, Math.max(1024 * 1024, Math.floor(free * 0.5))) : Math.min(16 * MB, Math.max(1024 * 1024, rawUsable));
     usable = Math.max(minFloor, usable);
@@ -187,6 +186,24 @@
         ctx = maxFitAligned;
       }
       if (opts.prefer && opts.prefer < ctx) ctx = opts.prefer;
+    }
+    var syntheticPlan = typeof opts.freeBytes === "number" && typeof opts.totalBytes !== "number" && !opts.machineClass;
+    if (!syntheticPlan && mode !== "manual") {
+      var Roy3Plan = null;
+      try { Roy3Plan = isNode ? require("./evelyn_roy3.js") : root.EvelynRoy3; } catch (eRoy) { Roy3Plan = null; }
+      if (Roy3Plan && Roy3Plan.planContextPool) {
+        var bounds = Roy3Plan.planContextPool(bpt, {
+          totalBytes: room.totalBytes, cpuCount: opts.cpuCount,
+          modelCount: opts.modelCount || opts.models || 1,
+          hardwareMaxCtx: maxFitAligned,
+          perModelFull: !!opts.perModelFull
+        });
+        var share0 = bounds.shares && bounds.shares[0];
+        if (share0) {
+          if (ctx > share0.maximumCtx) ctx = Math.max(MIN_CTX, share0.maximumCtx);
+          if (bounds.fitsMinimum && ctx < share0.minimumCtx) ctx = share0.minimumCtx;
+        }
+      }
     }
     var pages = Math.ceil(ctx / PAGE);
     var hotPages = Math.max(1, Math.floor(hotBudget / Math.max(1, PAGE * bpt)));

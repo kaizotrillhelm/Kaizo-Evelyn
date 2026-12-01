@@ -1724,6 +1724,117 @@ static void apply_pointer_copy_c(EvlRoy3Engine *e, const char *gen_str, const ch
   }
 }
 
+static int c_starts_with_ci(const char *s, const char *pfx) {
+  while (*pfx) {
+    char a = *s++, b = *pfx++;
+    if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+    if (b >= 'A' && b <= 'Z') b = (char)(b + 32);
+    if (a != b) return 0;
+  }
+  return 1;
+}
+
+static int c_contains_ci(const char *hay, const char *needle) {
+  size_t nl = strlen(needle);
+  const char *p;
+  if (!nl) return 1;
+  for (p = hay; *p; p++) {
+    if (c_starts_with_ci(p, needle)) return 1;
+  }
+  return 0;
+}
+
+/* 0 = free, 1 = html, 2 = js, 3 = json */
+static int infer_prompt_mode_c(const char *prompt) {
+  const char *p = prompt ? prompt : "";
+  while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+  if (strncmp(p, "[TRACKER_LLM]", 13) == 0) return 3;
+  if (strncmp(p, "[THREE_SCENE]", 13) == 0 || strncmp(p, "[WEB_APP]", 9) == 0 || strncmp(p, "[CINEMA]", 8) == 0) return 1;
+  if (c_contains_ci(p, "single html") || c_contains_ci(p, "standalone html") || c_contains_ci(p, "self-contained html") || c_contains_ci(p, "html5 website")) return 1;
+  if (strncmp(p, "[CODE_JS]", 9) == 0 || c_contains_ci(p, "javascript function") || c_contains_ci(p, "es6 module")) return 2;
+  return 0;
+}
+
+static int c_is_ready_for_eos(int mode, const char *gen_str) {
+  int brace = 0, paren = 0, bracket = 0, fences = 0, non_ws = 0;
+  int in_sq = 0, in_dq = 0, in_bt = 0, in_lc = 0, in_bc = 0;
+  size_t i, n;
+  if (mode == 0 || !gen_str) return 1;
+  n = strlen(gen_str);
+  for (i = 0; i < n; i++) {
+    char ch = gen_str[i];
+    char nx = (i + 1 < n) ? gen_str[i + 1] : '\0';
+    if ((unsigned char)ch > 32U) non_ws++;
+    if (in_lc) { if (ch == '\n') in_lc = 0; continue; }
+    if (in_bc) { if (ch == '*' && nx == '/') { in_bc = 0; i++; } continue; }
+    if (in_sq) { if (ch == '\\') { i++; continue; } if (ch == '\'') in_sq = 0; continue; }
+    if (in_dq) { if (ch == '\\') { i++; continue; } if (ch == '"') in_dq = 0; continue; }
+    if (in_bt) { if (ch == '\\') { i++; continue; } if (ch == '`') in_bt = 0; continue; }
+    if (ch == '`' && nx == '`' && i + 2 < n && gen_str[i + 2] == '`') { fences++; i += 2; continue; }
+    if (ch == '/' && nx == '/') { in_lc = 1; i++; continue; }
+    if (ch == '/' && nx == '*') { in_bc = 1; i++; continue; }
+    if (ch == '\'') in_sq = 1;
+    else if (ch == '"') in_dq = 1;
+    else if (ch == '`') in_bt = 1;
+    else if (ch == '{') brace++;
+    else if (ch == '}') brace--;
+    else if (ch == '(') paren++;
+    else if (ch == ')') paren--;
+    else if (ch == '[') bracket++;
+    else if (ch == ']') bracket--;
+  }
+  if (non_ws < 8 || in_sq || in_dq || in_bt || in_lc || in_bc || (fences & 1)) return 0;
+  if (mode == 1) {
+    if (!c_contains_ci(gen_str, "<html") && !c_contains_ci(gen_str, "<!doctype")) return 0;
+    if (!c_contains_ci(gen_str, "<script")) return 0;
+    if (!c_contains_ci(gen_str, "</script>")) return 0;
+    if (!c_contains_ci(gen_str, "</html>")) return 0;
+    return 1;
+  }
+  if (mode == 2) {
+    if (brace != 0 || paren != 0 || bracket != 0) return 0;
+    return (strchr(gen_str, '}') != NULL || strchr(gen_str, ';') != NULL) ? 1 : 0;
+  }
+  if (mode == 3) {
+    return (brace == 0 && bracket == 0 && strchr(gen_str, '{') != NULL && strchr(gen_str, '}') != NULL) ? 1 : 0;
+  }
+  return 1;
+}
+
+static void apply_syntax_guard_c(EvlRoy3Engine *e, int mode, const char *gen_str, int step_idx) {
+  int v;
+  if (mode == 0 || !e->vocab.loaded) return;
+  if (!c_is_ready_for_eos(mode, gen_str ? gen_str : "")) {
+    e->score[1] = -1e30f;
+  }
+  if (mode == 2 && step_idx < 6) {
+    for (v = 2; v < e->vocab.count && v < (int)e->h.VOCAB; v++) {
+      const char *tk = e->vocab.tokens[v];
+      while (*tk == ' ' || *tk == '\n' || *tk == '\r' || *tk == '\t') tk++;
+      if (c_starts_with_ci(tk, "<!doctype") || c_starts_with_ci(tk, "<html") || c_starts_with_ci(tk, "<head") ||
+          c_starts_with_ci(tk, "<meta") || c_starts_with_ci(tk, "<style") || c_starts_with_ci(tk, "<div") ||
+          c_starts_with_ci(tk, "<title") || (tk[0] == '<' && tk[1] == '\0')) {
+        e->score[v] = -1e30f;
+      } else if (step_idx == 0 && (c_starts_with_ci(tk, "function") || c_starts_with_ci(tk, "const ") ||
+                 c_starts_with_ci(tk, "var ") || c_starts_with_ci(tk, "let ") || c_starts_with_ci(tk, "export ") ||
+                 c_starts_with_ci(tk, "```js"))) {
+        e->score[v] += 4.0f;
+      }
+    }
+  } else if (mode == 1 && step_idx == 0) {
+    for (v = 2; v < e->vocab.count && v < (int)e->h.VOCAB; v++) {
+      const char *tk = e->vocab.tokens[v];
+      while (*tk == ' ' || *tk == '\n' || *tk == '\r' || *tk == '\t') tk++;
+      if (c_starts_with_ci(tk, "<!doctype")) e->score[v] += 6.0f;
+    }
+  } else if (mode == 1 && step_idx >= 2 && gen_str && strlen(gen_str) > 24) {
+    for (v = 2; v < e->vocab.count && v < (int)e->h.VOCAB; v++) {
+      const char *tk = e->vocab.tokens[v];
+      if (c_contains_ci(tk, "<!doctype") || c_contains_ci(tk, "<html")) e->score[v] = -1e30f;
+    }
+  }
+}
+
 int evl_roy3_think(EvlRoy3Engine *e, const char *prompt, int max_new_tokens, EvlThinkResult *res) {
   int *ptoks, *out_toks;
   int n_ptoks, p, i, limit, steps = 0;
@@ -1732,6 +1843,8 @@ int evl_roy3_think(EvlRoy3Engine *e, const char *prompt, int max_new_tokens, Evl
   size_t cap_chars;
   char span_buf[160];
   int has_span = 0;
+  int guard_mode = 0;
+  int need_track = 0;
   char *gen_track = NULL;
   size_t gen_len = 0, gen_cap = 0;
 
@@ -1740,12 +1853,16 @@ int evl_roy3_think(EvlRoy3Engine *e, const char *prompt, int max_new_tokens, Evl
 
   if (e->pointer_copy_enabled && prompt) {
     has_span = extract_quoted_span_c(prompt, span_buf, sizeof(span_buf));
-    if (has_span) {
-      gen_cap = (size_t)(max_new_tokens > 0 ? max_new_tokens : 64) * 16U + 256U;
-      gen_track = (char *)malloc(gen_cap);
-      if (gen_track) gen_track[0] = '\0';
-      else has_span = 0;
-    }
+  }
+  if (e->syntax_guard_enabled && prompt) {
+    guard_mode = infer_prompt_mode_c(prompt);
+  }
+  need_track = (has_span || guard_mode != 0) ? 1 : 0;
+  if (need_track) {
+    gen_cap = (size_t)(max_new_tokens > 0 ? max_new_tokens : 64) * 16U + 256U;
+    gen_track = (char *)malloc(gen_cap);
+    if (gen_track) gen_track[0] = '\0';
+    else { has_span = 0; guard_mode = 0; need_track = 0; }
   }
 
   {
@@ -1790,6 +1907,9 @@ int evl_roy3_think(EvlRoy3Engine *e, const char *prompt, int max_new_tokens, Evl
       int best = 1, second = (e->h.VOCAB > 2U ? 2 : 1);
       float margin;
       e->score[0] = -1e30f;
+      if (guard_mode != 0 && gen_track) {
+        apply_syntax_guard_c(e, guard_mode, gen_track, n_out);
+      }
       if (has_span && gen_track) {
         apply_pointer_copy_c(e, gen_track, span_buf);
       }
@@ -1805,14 +1925,22 @@ int evl_roy3_think(EvlRoy3Engine *e, const char *prompt, int max_new_tokens, Evl
       steps++;
       if (best <= 1) break;
       out_toks[n_out++] = best;
-      if (has_span && gen_track) {
-        char piece[64];
+      if (need_track && gen_track) {
+        char piece[1024];
         size_t plen_tok;
         evl_roy3_decode(e, &best, 1, piece, sizeof(piece));
         plen_tok = strlen(piece);
+        if (gen_len + plen_tok + 2U >= gen_cap) {
+          size_t next_gcap = gen_cap * 2U + plen_tok + 256U;
+          char *grown = (char *)realloc(gen_track, next_gcap);
+          if (grown) { gen_track = grown; gen_cap = next_gcap; }
+        }
         if (gen_len + plen_tok + 2U < gen_cap) {
           memcpy(gen_track + gen_len, piece, plen_tok + 1U);
           gen_len += plen_tok;
+        }
+        if (guard_mode == 1 && gen_len > 32U && c_contains_ci(gen_track + (gen_len > 24U ? gen_len - 24U : 0U), "</html>") && c_is_ready_for_eos(1, gen_track)) {
+          break;
         }
       }
       evl_roy3_step(e, best, p, 1);
@@ -1824,7 +1952,15 @@ int evl_roy3_think(EvlRoy3Engine *e, const char *prompt, int max_new_tokens, Evl
     res->avg_margin = steps ? (sum_m / (float)steps) : 0.0f;
     res->decode_ms  = t2 - t1;
 
-    cap_chars = (size_t)n_out * 32U + 64U;
+    cap_chars = 128U;
+    for (i = 0; i < n_out; i++) {
+      int tid = out_toks[i];
+      if (e->vocab.loaded && tid > 1 && tid < e->vocab.count) {
+        cap_chars += (size_t)e->vocab.lengths[tid] + 1U;
+      } else {
+        cap_chars += 4U;
+      }
+    }
     res->text = (char *)malloc(cap_chars);
     evl_roy3_decode(e, out_toks, n_out, res->text, cap_chars);
   }

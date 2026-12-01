@@ -676,7 +676,7 @@
   <div class="topbar">
     <div class="title-row">
       <div>
-        <h1>EVELYN MATRIX CHAT &amp; MULTI-DEVICE FLEET STUDIO</h1>
+        <h1>KAIZO TRILLHELM // EVELYN MATRIX CHAT &amp; MULTI-DEVICE FLEET STUDIO</h1>
       </div>
       <div class="bridge-controls">
         <button id="btnCapTreeMenu" class="chip menu-trigger" aria-expanded="false" aria-controls="capTreeDrawer" title="Open tree-designed menu of everything Evelyn can do, live verification proofs, and calibration suites">Capabilities &amp; Calibration &#9662;</button>
@@ -1001,6 +1001,11 @@
 <script src="evelyn_app_catalog.js"></script>
 <script src="evelyn_capability_tree.js"></script>
 <script src="evelyn_kaizo_js_studio.js"></script>
+<script src="kaizo_trillhelm_three_organs.js"></script>
+<script src="kaizo_trillhelm_spatial_lattice.js"></script>
+<script src="kaizo_trillhelm_subagents.js"></script>
+<script src="kaizo_trillhelm_nd_matrix.js"></script>
+<script src="kaizo_trillhelm_matrix_win.js"></script>
 <script>
 (function () {
   "use strict";
@@ -1846,6 +1851,9 @@
     var q = String($("chatInput").value || "").replace(/^\s+|\s+$/g, "");
     if (!q) return;
     $("chatInput").value = "";
+    if (!forcePauseFirst && window.kaizoSubagentWinApp && typeof window.kaizoSubagentWinApp.handleConversationalInput === "function") {
+      if (window.kaizoSubagentWinApp.handleConversationalInput(q)) return;
+    }
     recomputeContextPlan(false);
     var activePlan = state.lastPlan;
 
@@ -2566,6 +2574,23 @@
     window.kaizoStudioApp = window.EvelynKaizoJsStudio.mountKaizoStudioAndDritchGui({
       getBridgeBase: bridgeBase,
       dritchTrackerUrl: "dritch_tracker.html"
+    });
+  }
+  /* Mount Unified Subagent & 3D-12D Model Matrix Submenu + Movable/Resizable/Snappable Screen */
+  if (window.KaizoTrillhelmMatrixWin && typeof window.KaizoTrillhelmMatrixWin.mountUnifiedSubagentMatrixGui === "function") {
+    window.kaizoSubagentWinApp = window.KaizoTrillhelmMatrixWin.mountUnifiedSubagentMatrixGui({
+      getBridgeBase: bridgeBase,
+      getHwProfile: function () {
+        return {
+          cpuThreads: state.hostResources.cpuThreads || 4,
+          ramTotalMiB: state.hostResources.ramTotalMiB || 16384,
+          ramFreeMiB: state.hostResources.ramFreeMiB || 9000,
+          gpus: state.gpus || []
+        };
+      },
+      onChatEcho: function (role, text) {
+        appendMessage(role, text, role === "assistant" ? { mode: "kaizo_trillhelm_subagents", verified: true } : undefined);
+      }
     });
   }
 

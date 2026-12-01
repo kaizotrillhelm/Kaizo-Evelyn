@@ -99,6 +99,7 @@
     if (opts.maxCtx && opts.maxCtx > 0) args.push("--max-ctx", String(opts.maxCtx | 0));
     if (opts.tier) args.push("--tier", String(opts.tier));
     if (opts.exactF32) args.push("--exact-f32");
+    if (opts.syntaxGuard) args.push("--syntax-guard");
     args.push("--prompt", String(prompt || ""), "--max-tokens", String(maxTokens === undefined ? 64 : maxTokens), "--json");
     var r = cp.spawnSync(exe, args, {
       encoding: "utf8",
